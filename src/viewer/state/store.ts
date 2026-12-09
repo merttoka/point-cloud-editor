@@ -46,6 +46,7 @@ export interface LayersState {
   classCounts: Record<number, number>     // whole class, computed once at ready; only classes with points get rows
   classVisible: Record<number, boolean>   // absent = visible
   segments: Segment[]
+  masked: boolean                         // any layer mask bit cleared (the rows alone can't tell: a segment solo also hides unsegmented points)
 }
 
 export interface ViewerState {
@@ -92,7 +93,7 @@ export const initialState: ViewerState = {
     lasso: null,
     pickMs: null,
   },
-  layers: { classCounts: {}, classVisible: {}, segments: [] },
+  layers: { classCounts: {}, classVisible: {}, segments: [], masked: false },
 }
 
 export interface Store<T> {

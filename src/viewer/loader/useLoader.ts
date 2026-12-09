@@ -82,7 +82,7 @@ export function useLoader(manifestUrl: string, api: ViewerApi): Loaded | null {
           console.warn(`segments: ${table.length > 0 ? 'manifest.segments present but no segmentsUrl' : 'segmentsUrl present but no manifest.segments'}; opening without segments`)
         }
         if (disposed) return
-        store.set({ layers: { classCounts: counts, classVisible: {}, segments }, status: 'ready', loadMs: performance.now() - t0 })
+        store.set({ layers: { classCounts: counts, classVisible: {}, segments, masked: false }, status: 'ready', loadMs: performance.now() - t0 })
         api.sendCamera = undefined
       } catch (err) {
         // Mirrors the worker's own 'error' branch below — a throw outside the segments block (e.g. classCounts) must not

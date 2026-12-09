@@ -14,6 +14,7 @@ export interface Editor {
   bytes: Uint8Array                                   // = buffers.flagBytes
   ready(): boolean                                    // every chunk loaded and no GPU select / export in flight
   isolate(): void; hide(): void; del(): void; unhideAll(): void; clearSelection(): void   // side = store.edit.splitSide
+  showAll(): void                                     // the way out of isolate / hide / solo: unhideAll (one undo step) + showAllLayers
   split(): void                                       // fit + tagSplit; sets edit.split, message on < 3 pts
   pick(idx: number | null, mode: SelectMode): void    // CPU apply of a GPU pick result (null = miss)
   beginGpuEdit(): void                                // snapshot the whole mirror for undo; busy until end/abort
@@ -97,8 +98,20 @@ export function createEditor(buffers: PointBuffers, manifest: Manifest, store: S
 
   const setMaskSegment = (id: number, on: boolean) => setSegmentVisible(masks.words, id, on)
   const setMaskClass = (cls: number, on: boolean) => setClassVisible(masks.words, cls, on)
+  // Every mask write ends here, so layers.masked always mirrors the words the GPU reads.
+  const uploadMasks = () => {
+    masks.upload()
+    const masked = !allVisible(masks.words)
+    if (layers().masked !== masked) patchLayers(store, { masked })
+  }
   const patchSegment = (id: number, p: Partial<Segment>) => patchLayers(store, { segments: layers().segments.map((s) => s.id === id ? { ...s, ...p } : s) })
   const classVisibleAll = (on: boolean) => Object.fromEntries(Object.keys(layers().classCounts).map((c) => [c, on])) as Record<number, boolean>
+
+  const unhideAll = () => run(all, () => ops.unhideAll(bytes))
+  const showAllLayers = () => {
+    fillVisible(masks.words); uploadMasks()
+    patchLayers(store, { classVisible: classVisibleAll(true), segments: layers().segments.map((s) => s.visible ? s : { ...s, visible: true }) })
+  }
 
   return {
     bytes,
@@ -106,7 +119,7 @@ export function createEditor(buffers: PointBuffers, manifest: Manifest, store: S
     isolate: () => run(all, () => ops.isolate(bytes, side(), maskVis()), 'No visible selected points.'),
     hide: () => run(all, () => ops.hide(bytes, side(), maskVis()), 'No visible selected points.'),
     del: () => run(all, () => ops.del(bytes, side(), maskVis()), 'No visible selected points.'),
-    unhideAll: () => run(all, () => ops.unhideAll(bytes)),
+    unhideAll,
     clearSelection: clearSel,
     pick(idx, mode) {
       if (idx === null) { if (mode === 'replace') clearSel(); return }
@@ -144,7 +157,7 @@ export function createEditor(buffers: PointBuffers, manifest: Manifest, store: S
       const r = claimSegment(seg, bytes, N, id, side(), maskVis())
       if (!r.range) { patch({ message: 'No visible selected points.' }); return null }
       buffers.uploadSegRange(r.range.min, r.range.max)
-      setMaskSegment(id, true); masks.upload()          // a reused id starts visible
+      setMaskSegment(id, true); uploadMasks()          // a reused id starts visible
       const s: Segment = { id, name: name ?? `Segment ${id}`, color: SEGMENT_PALETTE[(id - 1) % SEGMENT_PALETTE.length], count: r.count, visible: true }
       patchLayers(store, { segments: [...segs, s] })
       patch({ message: undefined })
@@ -158,7 +171,7 @@ export function createEditor(buffers: PointBuffers, manifest: Manifest, store: S
       const r = releaseSegment(seg, N, id)
       if (r) buffers.uploadSegRange(r.min, r.max)
       // Freed points return to id 0 (unsegmented): both bits must be visible, or a solo on this segment hides them.
-      setMaskSegment(id, true); setMaskSegment(0, true); masks.upload()
+      setMaskSegment(id, true); setMaskSegment(0, true); uploadMasks()
       patchLayers(store, { segments: layers().segments.filter((s) => s.id !== id) })
     },
     renameSegment(id, name) { patchSegment(id, { name }) },
@@ -166,7 +179,7 @@ export function createEditor(buffers: PointBuffers, manifest: Manifest, store: S
     setLayerVisible(layer, on) {
       if ('class' in layer) { setMaskClass(layer.class, on); patchLayers(store, { classVisible: { ...layers().classVisible, [layer.class]: on } }) }
       else { setMaskSegment(layer.segment, on); patchSegment(layer.segment, { visible: on }) }
-      masks.upload()
+      uploadMasks()
     },
     soloLayer(layer) {
       fillVisible(masks.words)
@@ -177,11 +190,12 @@ export function createEditor(buffers: PointBuffers, manifest: Manifest, store: S
         masks.words.fill(0, 1); setMaskSegment(layer.segment, true)
         patchLayers(store, { classVisible: classVisibleAll(true), segments: layers().segments.map((s) => ({ ...s, visible: s.id === layer.segment })) })
       }
-      masks.upload()
+      uploadMasks()
     },
-    showAllLayers() {
-      fillVisible(masks.words); masks.upload()
-      patchLayers(store, { classVisible: classVisibleAll(true), segments: layers().segments.map((s) => s.visible ? s : { ...s, visible: true }) })
+    showAllLayers,
+    showAll() {
+      if (store.get().edit.counts.hidden > 0) unhideAll()   // skipped while busy, like every flag edit
+      showAllLayers()
     },
     selectLayer(layer, mode) {
       const vis = maskVis()   // ALL fast path while nothing is masked, like isolate/hide/del

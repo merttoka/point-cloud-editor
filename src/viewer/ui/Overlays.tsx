@@ -3,16 +3,17 @@ import { useStore } from '../state/store'
 import styles from './Overlays.module.css'
 
 export const KEYS: [string, string][] = [
-  ['drag / wheel', 'orbit / zoom'],
+  ['drag / wheel / right-drag', 'orbit / zoom / pan'],
   ['click / ⇧ / ⌥', 'pick point / add / subtract'],
   ['F', 'refit camera to dataset'],
   ['H', 'toggle HUD'],
   ['L', 'lasso tool (⇧ add, ⌥ subtract)'],
+  ['Space (hold)', 'orbit while in lasso; wheel and right-drag always work'],
   ['Esc', 'back to orbit'],
   ['I', 'isolate selection'],
   ['X', 'hide selection'],
   ['Delete', 'delete selection'],
-  ['U', 'unhide all'],
+  ['U', 'show all (hidden points and layers)'],
   ['C', 'clear selection'],
   ['S', 'split selection by plane'],
   ['⌘Z / ⇧⌘Z', 'undo / redo'],

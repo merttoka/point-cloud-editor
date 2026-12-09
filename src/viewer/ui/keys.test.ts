@@ -6,7 +6,7 @@ const k = (key: string, extra: Partial<{ metaKey: boolean; ctrlKey: boolean; shi
 describe('keyAction', () => {
   it('maps editing keys (H stays HUD, X hides)', () => {
     expect(k('l')).toBe('lasso'); expect(k('Escape')).toBe('escape'); expect(k('i')).toBe('isolate'); expect(k('X')).toBe('hide')
-    expect(k('Delete')).toBe('delete'); expect(k('Backspace')).toBe('delete'); expect(k('u')).toBe('unhideAll')
+    expect(k('Delete')).toBe('delete'); expect(k('Backspace')).toBe('delete'); expect(k('u')).toBe('showAll')
     expect(k('c')).toBe('clearSelection'); expect(k('s')).toBe('split'); expect(k('f')).toBe('fit'); expect(k('h')).toBe('hud')
   })
   it('undo / redo need meta or ctrl; shift flips to redo', () => {

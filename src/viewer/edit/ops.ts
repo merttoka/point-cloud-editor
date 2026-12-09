@@ -22,7 +22,13 @@ function pass(bytes: Uint8Array, from: number, to: number, next: (f: number, i: 
 }
 const whole = (b: Uint8Array, next: (f: number, i: number) => number) => pass(b, 0, b.length - 1, next)
 
-export const isolate = (b: Uint8Array, side: SplitSide, vis: Vis = ALL) => whole(b, (f, i) => (isSubject(f, side) && vis(i)) || (f & FLAG_DELETED) ? f : f | FLAG_HIDDEN)
+// No visible subject (nothing selected, an empty split side, a selection inside hidden layers) → null: isolating nothing
+// would hide every point. The scan stops at the first subject, so a real isolate pays for a few bytes only.
+export function isolate(b: Uint8Array, side: SplitSide, vis: Vis = ALL): Range | null {
+  let any = false
+  for (let i = 0; i < b.length && !any; i++) any = isSubject(b[i], side) && vis(i)
+  return any ? whole(b, (f, i) => (isSubject(f, side) && vis(i)) || (f & FLAG_DELETED) ? f : f | FLAG_HIDDEN) : null
+}
 export const hide = (b: Uint8Array, side: SplitSide, vis: Vis = ALL) => whole(b, (f, i) => isSubject(f, side) && vis(i) ? (f & ~SEL_BITS) | FLAG_HIDDEN : f)
 export const del = (b: Uint8Array, side: SplitSide, vis: Vis = ALL) => whole(b, (f, i) => isSubject(f, side) && vis(i) ? (f & ~SEL_BITS) | FLAG_DELETED : f)
 export const unhideAll = (b: Uint8Array) => whole(b, (f) => f & ~FLAG_HIDDEN)

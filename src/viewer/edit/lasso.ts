@@ -1,4 +1,5 @@
 export const MAX_LASSO_VERTS = 256
+export const MIN_LASSO_AREA = 16   // px²; a stroke enclosing less (a straight or doubled-back drag) selects nothing and is ignored
 export type Poly = [number, number][]
 
 // Even-odd crossing test, identical to the WGSL `pcvInPoly` in compute/wgsl/select.ts (edge i–j, j = previous vertex).
@@ -43,4 +44,11 @@ export function simplifyPoly(poly: Poly, minDistPx: number): Poly {
     if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) >= minDistPx) out.push(p)
   }
   return out
+}
+
+// Shoelace area in px², either winding.
+export function polyArea(poly: Poly): number {
+  let a = 0
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) a += poly[j][0] * poly[i][1] - poly[i][0] * poly[j][1]
+  return Math.abs(a) / 2
 }

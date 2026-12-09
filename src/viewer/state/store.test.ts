@@ -51,7 +51,7 @@ describe('createStore', () => {
   })
   it('starts with empty layers and patchLayers merges one key', () => {
     const s = createStore(initialState)
-    expect(s.get().layers).toEqual({ classCounts: {}, classVisible: {}, segments: [] })
+    expect(s.get().layers).toEqual({ classCounts: {}, classVisible: {}, segments: [], masked: false })
     patchLayers(s, { classCounts: { 2: 5 } })
     expect(s.get().layers.classCounts).toEqual({ 2: 5 })
     expect(s.get().layers.segments).toEqual([])

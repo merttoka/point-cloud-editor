@@ -9,15 +9,21 @@ import type { Editor } from './editor'
 import { createSelectPipeline, type ViewParams } from './selectPipeline'
 import { packPoly } from './lasso'
 
-// Inside <Canvas>: owns the GPU select pipeline, exposes api.pick/api.lasso, disables OrbitControls in lasso mode.
+// Inside <Canvas>: owns the GPU select pipeline, exposes api.pick/api.lasso, hands the primary button to the lasso tool.
 export function EditRunner({ buffers, manifest, editor, api }: { buffers: PointBuffers; manifest: Manifest; editor: Editor; api: ViewerApi }) {
   const gl = useThree((s) => s.gl)
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera
-  const controls = useThree((s) => s.controls) as { enabled: boolean } | null
+  const controls = useThree((s) => s.controls) as { mouseButtons: { LEFT?: THREE.MOUSE }; touches: { ONE?: THREE.TOUCH } } | null
   const store = useViewerStore()
   const tool = useStore((s) => s.edit.tool)
 
-  useEffect(() => { if (controls) controls.enabled = tool === 'orbit' }, [controls, tool])
+  // The lasso owns the left button and a single finger; OrbitControls keeps the rest (wheel zoom, right-drag pan,
+  // two-finger pinch), so the view can be adjusted without leaving the tool. An unmapped button is a no-op for the controls.
+  useEffect(() => {
+    if (!controls) return
+    controls.mouseButtons.LEFT = tool === 'orbit' ? THREE.MOUSE.ROTATE : undefined
+    controls.touches.ONE = tool === 'orbit' ? THREE.TOUCH.ROTATE : undefined
+  }, [controls, tool])
 
   useLayoutEffect(() => {
     const p = createSelectPipeline(gl as unknown as THREE.WebGPURenderer, buffers, manifest)

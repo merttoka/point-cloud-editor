@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import type { WebGPURenderer } from 'three/webgpu'
 import { useStore, useViewerStore } from '../state/store'
 import type { ViewerApi } from '../render/Scene'
+import { hudText } from './format'
 
 export function Hud({ el, api }: { el: RefObject<HTMLDivElement | null>; api: ViewerApi }) {
   const gl = useThree((s) => s.gl) as unknown as WebGPURenderer
@@ -27,10 +28,9 @@ export function Hud({ el, api }: { el: RefObject<HTMLDivElement | null>; api: Vi
     last.current = now
     draws.current = info.render.drawCalls
     if (!el.current) return
-    const { loaded, manifest, budget } = store.get()
+    const { loaded, manifest, budget, edit } = store.get()
     el.current.textContent = show
-      ? `${ema.current.toFixed(2)} ms  ${(1000 / ema.current).toFixed(0)} fps  draws ${info.render.drawCalls}  tris ${info.render.triangles}` +
-        `  loaded ${loaded.points.toLocaleString()}/${(manifest?.pointCount ?? 0).toLocaleString()}  budget ${Math.round(budget * 100)}%`
+      ? hudText({ ms: ema.current, draws: info.render.drawCalls, tris: info.render.triangles, loaded: loaded.points, total: manifest?.pointCount ?? 0, budget, lasso: edit.lasso, pickMs: edit.pickMs })
       : ''
     info.reset()
   })
