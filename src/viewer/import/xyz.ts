@@ -1,4 +1,4 @@
-import { ColumnWriter } from './columns'
+import { ColumnWriter, NOTE_LUMA, luma } from './columns'
 import { BLOCK_BYTES, type Parser } from './types'
 
 const X = 0, Y = 1, Z = 2, I = 3, R = 4, G = 5, B = 6, C = 7   // slots of `v`, the values one line yields
@@ -34,7 +34,7 @@ export const readXyzWith = (blockBytes: number): Parser => async (file, onProgre
   let delim = -1                     // char code of `,` or `;`, 0 for runs of whitespace, -1 until a line shows it
   let expected: number | undefined
   let writer: ColumnWriter | null = null
-  let luma = false, header = false, first = true
+  let fromRgb = false, header = false, first = true
   let lineNo = 0, rows = 0, bad = 0
 
   /** The lines before the first point: a PTS count, a header; the first data line then fixes the layout and makes the writer. */
@@ -58,12 +58,12 @@ export const readXyzWith = (blockBytes: number): Parser => async (file, onProgre
     }
     const c = cols
     if (c[R] < 0 || c[G] < 0 || c[B] < 0) c[R] = c[G] = c[B] = -1
-    luma = c[I] < 0 && c[R] >= 0
-    if (luma) notes.push('No intensity in the file; using colour brightness.')
+    fromRgb = c[I] < 0 && c[R] >= 0
+    if (fromRgb) notes.push(NOTE_LUMA)
     need = Math.max(...c) + 1
     slot = new Int8Array(need).fill(-1)
     c.forEach((k, s) => { if (k >= 0) slot[k] = s })
-    return (writer = new ColumnWriter({ coords: 'f32', intensity: c[I] >= 0 || luma ? 'f32' : 'none', expected, cap: opts?.cap, seed: opts?.seed }))
+    return (writer = new ColumnWriter({ coords: 'f32', intensity: c[I] >= 0 || fromRgb ? 'f32' : 'none', expected, ...opts }))
   }
 
   /** Fills `v` from `s[a, b)` for the columns in use; false when the line ends before the last of them. */
@@ -100,7 +100,7 @@ export const readXyzWith = (blockBytes: number): Parser => async (file, onProgre
     rows++
     if (scan(s, a, b) && Number.isFinite(v[X] + v[Y] + v[Z])) {
       const k = v[C]
-      w.push(v[X], v[Y], v[Z], luma ? 0.299 * v[R] + 0.587 * v[G] + 0.114 * v[B] : v[I], k >= 0 ? Math.min(255, Math.round(k)) : 0)
+      w.push(v[X], v[Y], v[Z], fromRgb ? luma(v[R], v[G], v[B]) : v[I], k >= 0 ? Math.min(255, Math.round(k)) : 0)
     } else bad++
     if (rows === SAMPLE) judge()
   }
@@ -120,7 +120,7 @@ export const readXyzWith = (blockBytes: number): Parser => async (file, onProgre
   if (carry) line(carry, 0, carry.length)
   if (rows < SAMPLE) judge()
   if (bad) notes.push(`Skipped ${bad} malformed lines.`)
-  return { writer: writer ?? new ColumnWriter({ coords: 'f32', intensity: 'none', cap: opts?.cap, seed: opts?.seed }), notes }
+  return { writer: writer ?? new ColumnWriter({ coords: 'f32', intensity: 'none', ...opts }), notes }
 }
 
 export const readXyz = readXyzWith(BLOCK_BYTES)

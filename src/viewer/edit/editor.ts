@@ -13,7 +13,7 @@ import { fitPlane, samplePoints, signedDistance } from './plane'
 export interface Editor {
   bytes: Uint8Array                                   // = buffers.flagBytes
   ready(): boolean                                    // every chunk loaded and no GPU select / export in flight
-  isolate(): void; hide(): void; del(): void; unhideAll(): void; clearSelection(): void   // side = store.edit.splitSide
+  isolate(): void; hide(): void; del(): void; clearSelection(): void   // side = store.edit.splitSide
   showAll(): void                                     // the way out of isolate / hide / solo: unhideAll (one undo step) + showAllLayers
   split(): void                                       // fit + tagSplit; sets edit.split, message on < 3 pts
   pick(idx: number | null, mode: SelectMode): void    // CPU apply of a GPU pick result (null = miss)
@@ -119,7 +119,6 @@ export function createEditor(buffers: PointBuffers, manifest: Manifest, store: S
     isolate: () => run(all, () => ops.isolate(bytes, side(), maskVis()), 'No visible selected points.'),
     hide: () => run(all, () => ops.hide(bytes, side(), maskVis()), 'No visible selected points.'),
     del: () => run(all, () => ops.del(bytes, side(), maskVis()), 'No visible selected points.'),
-    unhideAll,
     clearSelection: clearSel,
     pick(idx, mode) {
       if (idx === null) { if (mode === 'replace') clearSel(); return }

@@ -1,6 +1,6 @@
-import { ColumnWriter } from './columns'
+import { ColumnWriter, NOTE_LUMA, luma } from './columns'
 import { rint } from './math'
-import { BLOCK_BYTES, type Parsed, type Parser } from './types'
+import { BLOCK_BYTES, eachBlock, type Parsed, type Parser } from './types'
 
 type Read = (v: DataView, at: number, le: boolean) => number
 type Scalar = readonly [size: number, read: Read]
@@ -26,7 +26,6 @@ const CLASS = ['classification', 'scalar_classification', 'class', 'label', 'sca
 const RGB = [['red', 'green', 'blue'], ['r', 'g', 'b'], ['diffuse_red', 'diffuse_green', 'diffuse_blue']]
 
 const NOTE_UNITS = 'PLY has no units; coordinates taken as metres, Z up.'
-const NOTE_LUMA = 'No intensity in the file; using colour brightness.'
 const short = (n: number, m: number) => `File is shorter than its header says; read ${n} of ${m} points.`
 
 async function readHeader(file: Blob): Promise<Header> {
@@ -89,7 +88,7 @@ export const readPlyWith = (blockBytes: number): Parser => async (file, onProgre
 
   const notes = [NOTE_UNITS]
   if (rgb) notes.push(NOTE_LUMA)
-  const make = (expected: number) => new ColumnWriter({ coords: 'f32', intensity: ii >= 0 || rgb ? 'f32' : 'none', expected, cap: opts?.cap, seed: opts?.seed })
+  const make = (expected: number) => new ColumnWriter({ coords: 'f32', intensity: ii >= 0 || rgb ? 'f32' : 'none', expected, ...opts })
 
   if (binary) {
     const le = format === 'le'
@@ -110,18 +109,12 @@ export const readPlyWith = (blockBytes: number): Parser => async (file, onProgre
     const none: Read = () => 0
     const at = (i: number) => (i < 0 ? 0 : offsets[i]), rd = (i: number) => (i < 0 ? none : scalar(props[i])[1])
     const [ox, oy, oz, oi, og, ob, oc] = used.map(at), [rx, ry, rz, ri, rg, rb, rc] = used.map(rd)
-    const mode = rgb ? 2 : ii >= 0 ? 1 : 0, hasCls = ci >= 0
-    const per = Math.max(1, Math.floor(blockBytes / stride))   // a block smaller than one record still advances
-    for (let done = 0; done < n;) {
-      const k = Math.min(per, n - done), a = start + done * stride
-      const v = new DataView(await file.slice(a, a + k * stride).arrayBuffer())
+    await eachBlock(file, start, stride, n, blockBytes, onProgress, (v, k) => {
       for (let j = 0, p = 0; j < k; j++, p += stride) {
-        const inten = mode === 1 ? ri(v, p + oi, le) : mode === 2 ? 0.299 * ri(v, p + oi, le) + 0.587 * rg(v, p + og, le) + 0.114 * rb(v, p + ob, le) : 0
-        writer.push(rx(v, p + ox, le), ry(v, p + oy, le), rz(v, p + oz, le), inten, hasCls ? cls8(rc(v, p + oc, le)) : 0)
+        const i0 = ri(v, p + oi, le)   // intensity, or red; an absent column reads 0
+        writer.push(rx(v, p + ox, le), ry(v, p + oy, le), rz(v, p + oz, le), rgb ? luma(i0, rg(v, p + og, le), rb(v, p + ob, le)) : i0, cls8(rc(v, p + oc, le)))
       }
-      done += k
-      onProgress(done / n)
-    }
+    })
     return { writer, notes }
   }
 
@@ -151,7 +144,7 @@ export const readPlyWith = (blockBytes: number): Parser => async (file, onProgre
       if (lead > 0) lead--
       else {
         left--
-        writer.push(vals[0], vals[1], vals[2], rgb ? 0.299 * vals[3] + 0.587 * vals[4] + 0.114 * vals[5] : vals[3], cls8(vals[6]))
+        writer.push(vals[0], vals[1], vals[2], rgb ? luma(vals[3], vals[4], vals[5]) : vals[3], cls8(vals[6]))
       }
       vals.fill(NaN); p = 0; skip = 0; some = false
     }

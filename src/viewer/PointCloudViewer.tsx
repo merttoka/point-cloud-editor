@@ -11,7 +11,7 @@ import { keyAction, modeFromEvent } from './ui/keys'
 import { createBenchHandle, type BenchHandle } from './bench/handle'
 import { createCpuReference } from './bench/cpuReference'
 import { useImport } from './import/useImport'
-import { ACCEPT, type LocalDataset } from './import/types'
+import { ACCEPT } from './import/types'
 import styles from './PointCloudViewer.module.css'
 import tokens from './theme/tokens.module.css'
 
@@ -46,12 +46,11 @@ function ViewerInner({ manifestUrl, theme, className, dpr, onApi }: PointCloudVi
   const hudEl = useRef<HTMLDivElement>(null)
   const api = useRef<ViewerApi>({ fit: () => {} }).current
   // A file the user opened (drop, Open, O) wins over the prop until closed. It is parsed in a worker and never leaves the page.
-  const [local, setLocal] = useState<LocalDataset | null>(null)
+  const imp = useImport()
+  const local = imp.dataset
   const loaded = useLoader(local ?? manifestUrl, api)
-  const imp = useImport(setLocal)
   const fileInput = useRef<HTMLInputElement>(null)
-  useEffect(() => { api.pickFile = () => fileInput.current?.click(); return () => { api.pickFile = undefined } }, [api])
-  const file = useMemo(() => local && { notes: local.notes, close: () => setLocal(null) }, [local])
+  const pickFile = () => fileInput.current?.click()
   const [dragging, setDragging] = useState(false)
   // Both dragover and drop are prevented for file drags, or the browser (and an embedding iframe) navigates to the file.
   const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes('Files')
@@ -101,7 +100,7 @@ function ViewerInner({ manifestUrl, theme, className, dpr, onApi }: PointCloudVi
     switch (action) {
       case 'fit': api.fit(); break
       case 'hud': store.set({ showHud: !store.get().showHud }); break
-      case 'open': api.pickFile?.(); break
+      case 'open': if (!store.get().edit.busy) pickFile(); break
       case 'lasso': setTool(store.get().edit.tool === 'lasso' ? 'orbit' : 'lasso'); break
       case 'escape': setTool('orbit'); break
       case 'isolate': editor?.isolate(); break
@@ -165,15 +164,15 @@ function ViewerInner({ manifestUrl, theme, className, dpr, onApi }: PointCloudVi
       {loaded && <LassoOverlay api={api} root={rootEl} />}
       {compact && <button className={styles.cardsToggle} aria-expanded={cardsOpen} onMouseDown={(e) => e.preventDefault()} onClick={() => setCardsOpen((o) => !o)}>{cardsOpen ? 'Close' : 'Settings'}</button>}
       <div className={styles.side} hidden={compact && !cardsOpen}>
-        <Panel api={api} file={file} />
+        <Panel api={api} file={local && { notes: local.notes, close: imp.close }} />
         <LayersPanel editor={loaded?.editor ?? null} />
       </div>
-      <Toolbar editor={loaded?.editor ?? null} api={api} />
+      <Toolbar editor={loaded?.editor ?? null} api={api} onOpen={pickFile} />
       {showKeys && <KeysOverlay />}
       <ImportOverlay state={imp.state} dragging={dragging} onDismiss={imp.dismiss} />
       {message === null && status !== 'ready' && !error && !imp.state && !dragging && <LoadingOverlay />}
       {message !== null ? <div className={styles.message}>{message}</div>
-        : loaded && <Scene buffers={loaded.buffers} manifest={loaded.manifest} handle={loaded.handle} editor={loaded.editor} api={api} hudEl={hudEl} dpr={dpr} accent={accent} />}
+        : loaded && <Scene id={loaded.id} buffers={loaded.buffers} manifest={loaded.manifest} handle={loaded.handle} editor={loaded.editor} api={api} hudEl={hudEl} dpr={dpr} accent={accent} />}
     </div>
   )
 }

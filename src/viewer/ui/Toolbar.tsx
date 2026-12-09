@@ -11,7 +11,7 @@ function Btn({ label, on, ready, disabled, active, attention, title }: BtnProps)
   return <button className={styles.btn} data-active={active} data-attention={attention} disabled={!ready || disabled} onClick={on} onMouseDown={(e) => e.preventDefault()} title={title}>{label}</button>
 }
 
-export function Toolbar({ editor, api }: { editor: Editor | null; api: ViewerApi }) {
+export function Toolbar({ editor, api, onOpen }: { editor: Editor | null; api: ViewerApi; onOpen: () => void }) {
   const store = useViewerStore()
   const edit = useStore((s) => s.edit)
   const masked = useStore((s) => s.layers.masked)
@@ -40,7 +40,7 @@ export function Toolbar({ editor, api }: { editor: Editor | null; api: ViewerApi
       <span className={styles.sep} />
       <Btn ready={ready} label="Undo" disabled={edit.undoDepth === 0} on={() => editor?.undo()} title="⌘Z" />
       <Btn ready={ready} label="Redo" disabled={edit.redoDepth === 0} on={() => editor?.redo()} title="⇧⌘Z" />
-      <Btn ready label="Open" disabled={edit.busy} on={() => api.pickFile?.()} title="O · open a .las, .ply, .xyz or an exported .zip (it stays in this browser)" />
+      <Btn ready label="Open" disabled={edit.busy} on={onOpen} title="O · open a .las, .ply, .xyz or an exported .zip (it stays in this browser)" />
       <Btn ready={ready} label="Export" disabled={!api.exportZip} on={() => void api.exportZip?.()} title="Download the edited cloud as a .zip that Open reads back" />
       {hasSel && <span className={styles.muted} title={`${selected.toLocaleString()} points selected`}>{compact(selected)} sel</span>}
       {deleted > 0 && <span className={styles.muted} title={`${deleted.toLocaleString()} points deleted`}>{compact(deleted)} del</span>}

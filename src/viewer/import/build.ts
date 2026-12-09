@@ -1,5 +1,5 @@
 import type { Manifest, ManifestChunk } from '../loader/manifest'
-import { BYTES_PER_POINT, QMAX, WORDS_PER_POINT, dequantize, packAttr, packWords, type Bounds } from '../format/quant'
+import { BYTES_PER_POINT, QMAX, WORDS_PER_POINT, dequantScale, dequantize, packAttr, type Bounds } from '../format/quant'
 import type { Columns, V3 } from './columns'
 import { cellKey, chunkOrder, gridFor } from './chunks'
 import { percentile, rint } from './math'
@@ -10,9 +10,9 @@ const ASPRS: Record<number, string> = {
   6: 'Building', 7: 'Low Point (Noise)', 9: 'Water', 10: 'Rail', 11: 'Road Surface', 13: 'Wire - Guard', 14: 'Wire - Conductor',
   15: 'Transmission Tower', 16: 'Wire-Structure Connector', 17: 'Bridge Deck', 18: 'High Noise',
 }
-export const className = (code: number) => ASPRS[code] ?? `Class ${code}`
+const className = (code: number) => ASPRS[code] ?? `Class ${code}`
 
-export interface BuildOpts { name: string; source?: string; license?: string; crs?: string; cell?: number; seed?: number }
+export interface BuildOpts { name: string; source?: string; crs?: string; cell?: number }
 export interface Built { manifest: Manifest; words: Uint32Array }
 
 const empty = (): Bounds => ({ min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] })
@@ -49,7 +49,7 @@ export function buildDataset(c: Columns, o: BuildOpts): Built {
   const grid = gridFor(mx[0] - mn[0], mx[1] - mn[1], n, o.cell)
   const keys = new Uint32Array(n)
   for (let i = 0; i < n; i++) keys[i] = cellKey(grid, at(0, i) - mn[0], at(1, i) - mn[1])
-  const { order, ranges } = chunkOrder(keys, grid.ncx * grid.ncy, o.seed)
+  const { order, ranges } = chunkOrder(keys, grid.ncx * grid.ncy)
 
   const i8 = normalizeIntensity(c.intensity, n)
   const hist = new Uint32Array(256)
@@ -65,8 +65,9 @@ export function buildDataset(c: Columns, o: BuildOpts): Built {
         if (v > b.max[a]) b.max[a] = v
         q[a] = Math.min(QMAX, Math.max(0, rint((v - mn[a]) / span[a] * QMAX)))
       }
-      const [w0, w1] = packWords(q[0], q[1], q[2], packAttr(i8[i], c.cls[i]))
-      words[j * 2] = w0; words[j * 2 + 1] = w1
+      // The layout of quant.ts `packWords`, written in place: its [w0, w1] tuple would be one allocation per point.
+      words[j * 2] = q[0] | (q[1] << 16)
+      words[j * 2 + 1] = q[2] | (packAttr(i8[i], c.cls[i]) << 16)
       hist[c.cls[i]]++
     }
     return { offset: r.offset, count: r.count, bounds: b }
@@ -75,7 +76,7 @@ export function buildDataset(c: Columns, o: BuildOpts): Built {
   const classMap: Record<string, string> = {}
   hist.forEach((k, code) => { if (k > 0) classMap[String(code)] = className(code) })
   const manifest: Manifest = {
-    version: 1, name: o.name, source: o.source, license: o.license, crs: o.crs, units: 'm',
+    version: 1, name: o.name, source: o.source, crs: o.crs, units: 'm',
     bounds: { min: mn, max: mx }, pointCount: n, bytesPerPoint: BYTES_PER_POINT, file: 'points.bin', classMap, chunks,
   }
   return { manifest, words }
@@ -85,7 +86,7 @@ export function buildDataset(c: Columns, o: BuildOpts): Built {
  * A one-chunk dataset (every Export) keeps the source's point order, so a budget prefix would cut it spatially instead of
  * thinning it. Re-grid over the points' own extent and shuffle, carrying the segment bytes through the same permutation.
  */
-export function rechunk(manifest: Manifest, words: Uint32Array, seg: Uint8Array | null, seed = 1): { manifest: Manifest; words: Uint32Array; seg: Uint8Array | null } {
+export function rechunk(manifest: Manifest, words: Uint32Array, seg: Uint8Array | null): { manifest: Manifest; words: Uint32Array; seg: Uint8Array | null } {
   const n = manifest.pointCount
   if (manifest.chunks.length !== 1 || n < 2) return { manifest, words, seg }
   const { min, max } = manifest.bounds
@@ -95,12 +96,12 @@ export function rechunk(manifest: Manifest, words: Uint32Array, seg: Uint8Array 
     if (x < x0) x0 = x; if (x > x1) x1 = x
     if (y < y0) y0 = y; if (y > y1) y1 = y
   }
-  const sx = (max[0] - min[0]) / QMAX, sy = (max[1] - min[1]) / QMAX
+  const [sx, sy] = dequantScale(manifest.bounds)
   const grid = gridFor((x1 - x0) * sx, (y1 - y0) * sy, n)
   if (grid.ncx * grid.ncy === 1) return { manifest, words, seg }
   const keys = new Uint32Array(n)
   for (let i = 0; i < n; i++) { const w = words[i * 2]; keys[i] = cellKey(grid, ((w & 0xffff) - x0) * sx, ((w >>> 16) - y0) * sy) }
-  const { order, ranges } = chunkOrder(keys, grid.ncx * grid.ncy, seed)
+  const { order, ranges } = chunkOrder(keys, grid.ncx * grid.ncy)
   const out = new Uint32Array(words.length)
   const segOut = seg && new Uint8Array(n)
   const chunks: ManifestChunk[] = ranges.map((r) => {

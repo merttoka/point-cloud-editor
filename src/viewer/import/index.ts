@@ -1,4 +1,3 @@
-import { MAX_POINTS } from './columns'
 import { buildDataset } from './build'
 import { LAZ, readLas } from './las'
 import { readPly } from './ply'
@@ -31,7 +30,7 @@ export async function importFile(file: Blob, name: string, onProgress: Progress,
     onProgress(0.5)
     return readZip(zip)
   }
-  const parsed = await PARSERS[kind](file, (f) => onProgress(f * 0.8), { cap: MAX_POINTS, ...opts })
+  const parsed = await PARSERS[kind](file, (f) => onProgress(f * 0.8), opts)
   const cols = parsed.writer.finish()
   onProgress(0.8)
   const notes = parsed.notes.slice()

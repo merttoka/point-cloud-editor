@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Canvas, useFrame, useThree, type GLProps } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
@@ -29,7 +29,6 @@ export interface ViewerApi {
   pick?: (x: number, y: number, mode: SelectMode) => Promise<void>       // GPU pick at CSS px → editor.pick, edit.pickMs
   lasso?: (poly: Poly, mode: SelectMode) => Promise<void>                // GPU lasso at CSS px → flags mirror, edit.lasso
   exportZip?: () => Promise<void>                                        // worker compaction + zip → download
-  pickFile?: () => void                                                  // the system file dialog → import worker → local dataset
   viewParams?: () => ViewParams                                           // the matrices the GPU kernels used (bench CPU reference)
   // Bench-only slots (read by bench/handle.ts; producers clear them on unmount).
   cpuPick?: (x: number, y: number) => number | null                      // CPU reference for the pick kernel
@@ -61,7 +60,6 @@ export function homePose(manifest: Manifest, fovDeg = HOME_FOV): { dist: number;
 function CameraRig({ manifest, handle, api }: { manifest: Manifest; handle: PointMaterialHandle; api: ViewerApi }) {
   const { camera } = useThree()
   const controls = useRef<OrbitControlsImpl>(null)
-  const lastSent = useRef(0)
   useEffect(() => {
     const fit = () => {
       const cam = camera as THREE.PerspectiveCamera
@@ -94,14 +92,22 @@ function CameraRig({ manifest, handle, api }: { manifest: Manifest; handle: Poin
     }
     return () => { api.orbit = undefined }
   }, [camera, manifest, handle, api])
-  // Throttled camera position to the loader (100 ms) for chunk prioritisation.
+  return <OrbitControls ref={controls} makeDefault enableDamping />
+}
+
+// Throttled camera position to the loader (100 ms) for chunk prioritisation. Mounted once, outside the per-dataset
+// children: r3f's store keeps its first list of frame subscribers for good (zustand's initial state holds the `internal`
+// object that list was first replaced on), so a frame callback made by a per-dataset component would pin the first dataset.
+function CameraFeed({ api }: { api: ViewerApi }) {
+  const camera = useThree((s) => s.camera)
+  const lastSent = useRef(0)
   useFrame(() => {
     const now = performance.now()
     if (now - lastSent.current < 100 || !api.sendCamera) return
     lastSent.current = now
     api.sendCamera([camera.position.x, camera.position.y, camera.position.z])
   })
-  return <OrbitControls ref={controls} makeDefault enableDamping />
+  return null
 }
 
 // r3f 9.7 `createRoot().configure()` snapshots `state = store.getState()` *before* `await glConfig(...)`, and
@@ -153,13 +159,28 @@ function DatasetLimitCheck({ buffers }: { buffers: PointBuffers }) {
   return null
 }
 
-let datasets = 0
-const datasetIds = new WeakMap<PointBuffers, number>()
-const datasetKey = (b: PointBuffers) => datasetIds.get(b) ?? (datasetIds.set(b, ++datasets), datasets)
+/** What one dataset puts inside the canvas. */
+export interface Dataset { id: number; buffers: PointBuffers; manifest: Manifest; handle: PointMaterialHandle; editor: Editor }
 
-export function Scene({ buffers, manifest, handle, editor, api, hudEl, dpr, accent }: {
-  buffers: PointBuffers; manifest: Manifest; handle: PointMaterialHandle; editor: Editor; api: ViewerApi; hudEl: RefObject<HTMLDivElement | null>; dpr?: number; accent: string
-}) {
+// The dataset reaches the canvas children through a ref, not as props: r3f keeps the first render's `children` for the life
+// of the canvas (a closure in its store holds that render's scope), so an element that carried `buffers` would pin the first
+// dataset. It is taken once, at mount (the key is the dataset's id). The canvas is a separate React root and can re-render
+// the outgoing instance after the ref has moved on; reading the ref again there would update it in place, the slow path
+// the key exists to avoid.
+function DatasetScene({ source, api, accent }: { source: RefObject<Dataset>; api: ViewerApi; accent: string }) {
+  const [{ buffers, manifest, handle, editor }] = useState(() => source.current)
+  return (
+    <>
+      <DatasetLimitCheck buffers={buffers} />
+      <ChunkSprites buffers={buffers} manifest={manifest} handle={handle} accent={accent} />
+      <CameraRig manifest={manifest} handle={handle} api={api} />
+      <ComputeRunner buffers={buffers} manifest={manifest} api={api} />
+      <EditRunner buffers={buffers} manifest={manifest} editor={editor} api={api} />
+    </>
+  )
+}
+
+export function Scene({ id, buffers, manifest, handle, editor, api, hudEl, dpr, accent }: Dataset & { api: ViewerApi; hudEl: RefObject<HTMLDivElement | null>; dpr?: number; accent: string }) {
   const store = useViewerStore()
   const camera = useMemo(() => {
     const cam = new THREE.PerspectiveCamera(HOME_FOV, 1, 0.1, 10000)   // aspect set by r3f on the first setSize; CameraRig fits position/near/far
@@ -168,6 +189,8 @@ export function Scene({ buffers, manifest, handle, editor, api, hudEl, dpr, acce
     return cam
   }, [])
   const scene = useMemo(() => new THREE.Scene(), [])
+  const source = useRef<Dataset>(null!)
+  source.current = { id, buffers, manifest, handle, editor }
   return (
     <Canvas
       style={{ position: 'absolute', inset: 0 }}   // same box as the SVG lasso overlay (root is position: relative)
@@ -186,16 +209,11 @@ export function Scene({ buffers, manifest, handle, editor, api, hudEl, dpr, acce
     >
       <Hud el={hudEl} api={api} />
       <PostPass api={api} />
+      <CameraFeed api={api} />
       {/* Keyed per dataset: a swap remounts these instead of updating them. As an update, the dev build of the
           reconciler inside r3f logs every changed prop to its performance track, walking the typed arrays in `buffers`
           element by element: 16 s per swap, and a crashed tab when the old dataset is the 2M demo. */}
-      <Fragment key={datasetKey(buffers)}>
-        <DatasetLimitCheck buffers={buffers} />
-        <ChunkSprites buffers={buffers} manifest={manifest} handle={handle} accent={accent} />
-        <CameraRig manifest={manifest} handle={handle} api={api} />
-        <ComputeRunner buffers={buffers} manifest={manifest} api={api} />
-        <EditRunner buffers={buffers} manifest={manifest} editor={editor} api={api} />
-      </Fragment>
+      <DatasetScene key={id} source={source} api={api} accent={accent} />
     </Canvas>
   )
 }

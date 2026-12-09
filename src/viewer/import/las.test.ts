@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { readLas } from './las'
+import { readLas, readLasWith } from './las'
 import { buildDataset } from './build'
 import { FT_INTL, FT_US } from './units'
 import type { V3 } from './columns'
@@ -86,7 +86,7 @@ function las(o: Spec = {}): Uint8Array<ArrayBuffer> {
 }
 
 const read = (bytes: Uint8Array<ArrayBuffer>, opts?: { cap?: number; seed?: number }, blockBytes?: number, progress: number[] = []) =>
-  readLas(new Blob([bytes]), (f) => progress.push(f), opts, blockBytes)
+  (blockBytes ? readLasWith(blockBytes) : readLas)(new Blob([bytes]), (f) => progress.push(f), opts)
 
 describe('readLas header and records', () => {
   it('reads the header transform and the point fields, masking the flag bits of formats 0–5', async () => {

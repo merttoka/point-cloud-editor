@@ -1,5 +1,5 @@
 import { ColumnWriter, type V3 } from './columns'
-import { BLOCK_BYTES, type ParseOpts, type Parsed, type Parser, type Progress } from './types'
+import { BLOCK_BYTES, eachBlock, type Parser } from './types'
 import { FT_INTL, FT_US, crsString, resolveUnits, type GeoKey, type Units } from './units'
 
 // Uncompressed LAS 1.2–1.4. Every offset below was checked against laspy 2.7 (tools/make_import_fixtures.py writes the goldens).
@@ -98,7 +98,7 @@ function unitNotes(u: Units): string[] {
 }
 
 /** `blockBytes` is a parameter so the tests can put block boundaries inside a small file. */
-export const readLas = (async (file: Blob, onProgress: Progress, opts?: ParseOpts, blockBytes = BLOCK_BYTES): Promise<Parsed> => {
+export const readLasWith = (blockBytes: number): Parser => async (file, onProgress, opts) => {
   const h = parseHeader(await view(file, 0, HEADER_BYTES[4]))
   const crs: Crs = { wkt: null, geokeys: null }
   await walkVlrs(file, h.headerSize, Math.min(h.offsetToPoints, file.size), h.vlrCount, false, crs)
@@ -112,21 +112,17 @@ export const readLas = (async (file: Blob, onProgress: Progress, opts?: ParseOpt
   const count = Math.min(h.count, Math.max(0, Math.floor((end - h.offsetToPoints) / stride)))
   if (count < h.count) notes.push(`The header declares ${h.count} points but the file holds ${count}; read ${count}.`)
 
-  const writer = new ColumnWriter({ coords: 'i32', intensity: 'u16', expected: count, cap: opts?.cap, seed: opts?.seed })
+  const writer = new ColumnWriter({ coords: 'i32', intensity: 'u16', expected: count, ...opts })
   writer.scale = h.scale; writer.offset = h.offset; writer.unit = [units.xy, units.xy, units.z]
   // Formats 0–5 pack three flag bits above a 5-bit class at byte 15; formats 6–10 have a whole byte at 16.
   const wide = h.format >= 6
   const clsAt = wide ? 16 : 15, clsMask = wide ? 0xff : 0x1f
-  const perBlock = Math.max(1, Math.floor(blockBytes / stride))
-  for (let done = 0; done < count;) {
-    const k = Math.min(perBlock, count - done)
-    const at = h.offsetToPoints + done * stride
-    const v = new DataView(await file.slice(at, at + k * stride).arrayBuffer())
+  await eachBlock(file, h.offsetToPoints, stride, count, blockBytes, onProgress, (v, k) => {
     for (let o = 0, e = k * stride; o < e; o += stride) {
       writer.push(v.getInt32(o, true), v.getInt32(o + 4, true), v.getInt32(o + 8, true), v.getUint16(o + 12, true), v.getUint8(o + clsAt) & clsMask)
     }
-    done += k
-    onProgress(done / count)
-  }
+  })
   return { writer, crs: crsString(crs.wkt, crs.geokeys), notes }
-}) satisfies Parser
+}
+
+export const readLas = readLasWith(BLOCK_BYTES)

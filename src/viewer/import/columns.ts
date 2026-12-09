@@ -13,6 +13,10 @@ export interface Columns {
   cls: Uint8Array
 }
 
+/** Rec. 601 luma: the intensity of a file that has colour and no intensity column. */
+export const luma = (r: number, g: number, b: number) => 0.299 * r + 0.587 * g + 0.114 * b
+export const NOTE_LUMA = 'No intensity in the file; using colour brightness.'
+
 export const MAX_POINTS = 20_000_000   // measured ceiling (ARCHITECTURE "Memory (20M)"); larger files are subsampled
 
 export interface WriterOpts {
@@ -36,7 +40,6 @@ export class ColumnWriter {
   private size: number
   private readonly cap: number
   private readonly relative: boolean
-  private origin: V3 | null = null
   private readonly rand: () => number
 
   constructor(private readonly o: WriterOpts) {
@@ -63,7 +66,8 @@ export class ColumnWriter {
   push(x: number, y: number, z: number, intensity: number, cls: number): void {
     if (this.relative) {
       if (!(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z))) return
-      const o = (this.origin ??= (this.offset = [x, y, z]))
+      if (this.seen === 0) this.offset = [x, y, z]
+      const o = this.offset
       x -= o[0]; y -= o[1]; z -= o[2]
     }
     let i = this.n
