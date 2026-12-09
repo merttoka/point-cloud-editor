@@ -6,7 +6,8 @@ import { compareResults } from '../compute/verify'
 import Slider from './Slider'
 import styles from './Panel.module.css'
 
-export function Panel({ api }: { api: ViewerApi }) {
+/** `file`: set while a local file is open; its notes say what the import assumed, `close` returns to the built-in dataset. */
+export function Panel({ api, file }: { api: ViewerApi; file?: { notes: string[]; close: () => void } | null }) {
   const id = useId()
   const store = useViewerStore()
   const manifest = useStore((s) => s.manifest)
@@ -48,6 +49,8 @@ export function Panel({ api }: { api: ViewerApi }) {
   return (
     <div className={styles.panel}>
       <div className={styles.name}>{manifest?.name ?? 'loading…'}</div>
+      {file && <div className={styles.muted}>Local file · <button className={styles.link} onClick={file.close} onMouseDown={(e) => e.preventDefault()}>Close</button></div>}
+      {file?.notes.map((n) => <div key={n} className={styles.muted}>{n}</div>)}
       <div className={styles.muted}>{loaded.points.toLocaleString()} / {total.toLocaleString()} pts · {loaded.chunks}/{manifest?.chunks.length ?? 0} chunks</div>
       <div className={styles.bar}><div className={styles.fill} style={{ width: `${frac * 100}%` }} /></div>
       {error && <div className={styles.muted}>{error}</div>}

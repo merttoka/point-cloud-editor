@@ -147,6 +147,8 @@ Per-phase specs live in `2026-09-15-phase-N-*-design.md` and refine this documen
 
 - **A13 Lasso keeps the camera live** (Nov 3 review). In the lasso tool OrbitControls stays enabled with the left button and the one-finger gesture unmapped; `LassoOverlay` only draws and the stroke is read on the viewer root, so wheel, right-drag and two-finger gestures keep navigating, and held `Space` borrows the orbit tool. Supersedes ruling 6 of the phases 3–6 spec review (`controls.enabled = false` in lasso mode).
 
+- **A14 Local files** (phase 8, picked from the Nov 3 review scopes). The viewer may load a dataset from memory: a file dropped on the root (or Open / `O`) is converted in `import.worker.ts` to the v1 layout and handed to `useLoader` as a `LocalDataset` (`manifest` + a `Blob` of `points.bin` + segment bytes); `manifestUrl` stays the default source and comes back on Close. Inputs: the Export zip, uncompressed LAS 1.2–1.4, PLY, text XYZ / CSV / PTS. The importer is a port of `preprocess.py` (same expression order, `np.rint`, `np.percentile`), with two deliberate differences: the chunk grid adapts to the point count (`g × g`, `g ≤ 16`) instead of a fixed 64 m cell, and a LAS without a linear unit is read as metres instead of refused. LAZ, COPC / EPT and an RGB attribute stay out. Phase spec: `2026-12-09-phase-8-upload-design.md`.
+
 ## Out of scope (YAGNI)
 
 Octree LOD, multi-tile mosaics, mesh reconstruction, server backend, mobile touch editing, WebGL fallback, split-box gizmo.

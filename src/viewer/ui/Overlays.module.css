@@ -5,3 +5,5 @@
 .fill { height: 100%; background: var(--pcv-accent); transition: width 0.1s linear; }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: baseline; }
 .keys kbd { font: 11px/1.4 var(--pcv-mono); color: var(--pcv-text-2); background: var(--pcv-surface); border: 1px solid var(--pcv-border); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+.card[data-interactive] { pointer-events: auto; max-width: min(420px, calc(100% - 16px)); overflow-wrap: anywhere; }
+.btn { justify-self: start; padding: 3px 8px; background: var(--pcv-surface); color: var(--pcv-text); border: 1px solid var(--pcv-border); border-radius: 4px; font: inherit; cursor: pointer; }

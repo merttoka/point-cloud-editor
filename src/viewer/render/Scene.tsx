@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type RefObject } from 'react'
+import { Fragment, useEffect, useMemo, useRef, type RefObject } from 'react'
 import { Canvas, useFrame, useThree, type GLProps } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
@@ -29,6 +29,7 @@ export interface ViewerApi {
   pick?: (x: number, y: number, mode: SelectMode) => Promise<void>       // GPU pick at CSS px → editor.pick, edit.pickMs
   lasso?: (poly: Poly, mode: SelectMode) => Promise<void>                // GPU lasso at CSS px → flags mirror, edit.lasso
   exportZip?: () => Promise<void>                                        // worker compaction + zip → download
+  pickFile?: () => void                                                  // the system file dialog → import worker → local dataset
   viewParams?: () => ViewParams                                           // the matrices the GPU kernels used (bench CPU reference)
   // Bench-only slots (read by bench/handle.ts; producers clear them on unmount).
   cpuPick?: (x: number, y: number) => number | null                      // CPU reference for the pick kernel
@@ -152,6 +153,10 @@ function DatasetLimitCheck({ buffers }: { buffers: PointBuffers }) {
   return null
 }
 
+let datasets = 0
+const datasetIds = new WeakMap<PointBuffers, number>()
+const datasetKey = (b: PointBuffers) => datasetIds.get(b) ?? (datasetIds.set(b, ++datasets), datasets)
+
 export function Scene({ buffers, manifest, handle, editor, api, hudEl, dpr, accent }: {
   buffers: PointBuffers; manifest: Manifest; handle: PointMaterialHandle; editor: Editor; api: ViewerApi; hudEl: RefObject<HTMLDivElement | null>; dpr?: number; accent: string
 }) {
@@ -179,13 +184,18 @@ export function Scene({ buffers, manifest, handle, editor, api, hudEl, dpr, acce
         return p
       }}
     >
-      <DatasetLimitCheck buffers={buffers} />
-      <ChunkSprites buffers={buffers} manifest={manifest} handle={handle} accent={accent} />
-      <CameraRig manifest={manifest} handle={handle} api={api} />
       <Hud el={hudEl} api={api} />
       <PostPass api={api} />
-      <ComputeRunner buffers={buffers} manifest={manifest} api={api} />
-      <EditRunner buffers={buffers} manifest={manifest} editor={editor} api={api} />
+      {/* Keyed per dataset: a swap remounts these instead of updating them. As an update, the dev build of the
+          reconciler inside r3f logs every changed prop to its performance track, walking the typed arrays in `buffers`
+          element by element: 16 s per swap, and a crashed tab when the old dataset is the 2M demo. */}
+      <Fragment key={datasetKey(buffers)}>
+        <DatasetLimitCheck buffers={buffers} />
+        <ChunkSprites buffers={buffers} manifest={manifest} handle={handle} accent={accent} />
+        <CameraRig manifest={manifest} handle={handle} api={api} />
+        <ComputeRunner buffers={buffers} manifest={manifest} api={api} />
+        <EditRunner buffers={buffers} manifest={manifest} editor={editor} api={api} />
+      </Fragment>
     </Canvas>
   )
 }

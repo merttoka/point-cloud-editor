@@ -28,6 +28,7 @@ Clean-room WebGPU point cloud viewer/editor (three 0.186 `three/webgpu` + TSL, R
 - Source: City of Vancouver LiDAR 2022 tile `491000_5458000` (OGL – Vancouver, attribution required). Not 3DEP (A10).
 - `npm run data:demo` / `data:full` → `public/data/{demo,full}/` (gitignored) from release `v0.1-data`. Release assets have **no CORS**; the viewer loads same-origin. Deployed as the standalone Vercel project `point-cloud-editor` (`https://point-cloud-editor.vercel.app/point-cloud/app/`; pushes to `main` redeploy) — `vercel.json` + `npm run build:vercel` fetch both datasets at build time; the Lab proxies `/point-cloud/app/*` to it and iframes it at `https://lab.merttoka.com/point-cloud` (`docs/EMBEDDING.md`).
 - Rebuild: `tools/.venv` (`pip install -r tools/requirements.txt`), tile zip downloaded in a browser (Cloudflare challenge; Chrome MCP was not connected last time), `tools/fetch.py --import`, `tools/preprocess.py … --max-points 20000000 --demo 2000000`. Raw `.las` lives in `data/raw/` (gitignored, may be deleted).
+- Import goldens: `tools/.venv/bin/python tools/make_import_fixtures.py` rewrites `src/viewer/import/fixtures/` (committed, byte-stable; laspy + the real `preprocess.py`). Re-run after any change to `preprocess.py`'s quantise / chunk / unit code, then `npx vitest run src/viewer/import`.
 
 ## Environment
 - Dev URL: `http://localhost:5173/point-cloud/app/` (`vite.config.ts` `base: '/point-cloud/app/'`, matches the Vercel deploy path).

@@ -1,8 +1,8 @@
 import type { SelectMode } from '../state/store'
 
-export type EditAction = 'lasso' | 'escape' | 'isolate' | 'hide' | 'delete' | 'showAll' | 'clearSelection' | 'split' | 'undo' | 'redo' | 'fit' | 'hud'
+export type EditAction = 'lasso' | 'escape' | 'isolate' | 'hide' | 'delete' | 'showAll' | 'clearSelection' | 'split' | 'undo' | 'redo' | 'fit' | 'hud' | 'open'
 
-const LETTERS: Record<string, EditAction> = { l: 'lasso', i: 'isolate', x: 'hide', u: 'showAll', c: 'clearSelection', s: 'split', f: 'fit', h: 'hud' }
+const LETTERS: Record<string, EditAction> = { l: 'lasso', i: 'isolate', x: 'hide', u: 'showAll', c: 'clearSelection', s: 'split', f: 'fit', h: 'hud', o: 'open' }
 
 // Click and lasso share one modifier contract.
 export const modeFromEvent = (e: { shiftKey: boolean; altKey: boolean }): SelectMode => e.shiftKey ? 'add' : e.altKey ? 'subtract' : 'replace'

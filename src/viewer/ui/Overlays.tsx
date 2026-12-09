@@ -1,5 +1,7 @@
 import { Fragment } from 'react'
 import { useStore } from '../state/store'
+import type { ImportState } from '../import/useImport'
+import { FORMATS } from '../import/types'
 import styles from './Overlays.module.css'
 
 export const KEYS: [string, string][] = [
@@ -8,6 +10,7 @@ export const KEYS: [string, string][] = [
   ['click / ⇧ / ⌥', 'pick point / add / subtract'],
   ['F', 'refit camera to dataset'],
   ['H', 'toggle HUD'],
+  ['O', 'open a file (or drop one)'],
   ['L', 'lasso tool (⇧ add, ⌥ subtract)'],
   ['Space (hold)', 'orbit while in lasso'],
   ['Esc', 'back to orbit'],
@@ -41,6 +44,33 @@ export function LoadingOverlay() {
       <div className={styles.title}>{manifest?.name ?? 'Loading…'}</div>
       <div className={styles.bar}><div className={styles.fill} style={{ width: `${frac * 100}%` }} /></div>
       <div className={styles.muted}>{Math.round(frac * 100)}% · {loaded.points.toLocaleString()} / {total.toLocaleString()} pts · {loaded.chunks}/{manifest?.chunks.length ?? 0} chunks</div>
+    </div>
+  )
+}
+
+// Opening a local file: the drop target while a file is dragged over the viewer, progress while the worker reads it, and
+// the reason when it could not be opened. Only the error state takes clicks.
+export function ImportOverlay({ state, dragging, onDismiss }: { state: ImportState; dragging: boolean; onDismiss: () => void }) {
+  if (dragging) return (
+    <div className={styles.card}>
+      <div className={styles.title}>Drop to open</div>
+      <div className={styles.muted}>{FORMATS}</div>
+      <div className={styles.muted}>The file stays in this browser.</div>
+    </div>
+  )
+  if (!state) return null
+  if (state.phase === 'reading') return (
+    <div className={styles.card}>
+      <div className={styles.title}>Reading {state.name}</div>
+      <div className={styles.bar}><div className={styles.fill} style={{ width: `${state.progress * 100}%` }} /></div>
+      <div className={styles.muted}>{Math.round(state.progress * 100)}%</div>
+    </div>
+  )
+  return (
+    <div className={styles.card} data-interactive role="alert">
+      <div className={styles.title}>Could not open {state.name}</div>
+      <div>{state.message}</div>
+      <button className={styles.btn} onClick={onDismiss} onMouseDown={(e) => e.preventDefault()}>Dismiss</button>
     </div>
   )
 }

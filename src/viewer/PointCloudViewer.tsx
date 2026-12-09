@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { StoreContext, createStore, initialState, patchEdit, useStore, useViewerStore, type EditTool } from './state/store'
 import { useLoader } from './loader/useLoader'
 import { Scene, type ViewerApi } from './render/Scene'
 import { Panel } from './ui/Panel'
 import { LayersPanel } from './ui/LayersPanel'
-import { KeysOverlay, LoadingOverlay } from './ui/Overlays'
+import { ImportOverlay, KeysOverlay, LoadingOverlay } from './ui/Overlays'
 import { Toolbar } from './ui/Toolbar'
 import { LassoOverlay } from './ui/LassoOverlay'
 import { keyAction, modeFromEvent } from './ui/keys'
 import { createBenchHandle, type BenchHandle } from './bench/handle'
 import { createCpuReference } from './bench/cpuReference'
+import { useImport } from './import/useImport'
+import { ACCEPT, type LocalDataset } from './import/types'
 import styles from './PointCloudViewer.module.css'
 import tokens from './theme/tokens.module.css'
 
@@ -19,7 +21,7 @@ export type { BenchHandle } from './bench/handle'
 const COMPACT = { width: 640, height: 480 }
 
 export interface PointCloudViewerProps {
-  manifestUrl: string
+  manifestUrl: string     // the built-in dataset; a file the user opens replaces it until they close it
   theme?: 'dark' | 'light'
   className?: string
   dpr?: number            // canvas pixel ratio override (default: device)
@@ -43,7 +45,24 @@ function ViewerInner({ manifestUrl, theme, className, dpr, onApi }: PointCloudVi
   const tool = useStore((s) => s.edit.tool)
   const hudEl = useRef<HTMLDivElement>(null)
   const api = useRef<ViewerApi>({ fit: () => {} }).current
-  const loaded = useLoader(manifestUrl, api)
+  // A file the user opened (drop, Open, O) wins over the prop until closed. It is parsed in a worker and never leaves the page.
+  const [local, setLocal] = useState<LocalDataset | null>(null)
+  const loaded = useLoader(local ?? manifestUrl, api)
+  const imp = useImport(setLocal)
+  const fileInput = useRef<HTMLInputElement>(null)
+  useEffect(() => { api.pickFile = () => fileInput.current?.click(); return () => { api.pickFile = undefined } }, [api])
+  const file = useMemo(() => local && { notes: local.notes, close: () => setLocal(null) }, [local])
+  const [dragging, setDragging] = useState(false)
+  // Both dragover and drop are prevented for file drags, or the browser (and an embedding iframe) navigates to the file.
+  const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes('Files')
+  const onDragOver = (e: DragEvent<HTMLDivElement>) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDragging(true) }
+  const onDragLeave = (e: DragEvent<HTMLDivElement>) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }
+  const onDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (!hasFiles(e)) return
+    e.preventDefault(); setDragging(false)
+    const f = e.dataTransfer.files[0]
+    if (f) imp.open(f)
+  }
   // One handle per dataset, built when the loader hands over buffers so the editor and CPU references exist. The handle
   // reads api.* lazily, so slots the <Canvas> runners fill in later still work. onApi is read through a ref so an inline
   // callback (a new identity every parent render) neither rebuilds the handle nor re-fires "once per dataset".
@@ -82,6 +101,7 @@ function ViewerInner({ manifestUrl, theme, className, dpr, onApi }: PointCloudVi
     switch (action) {
       case 'fit': api.fit(); break
       case 'hud': store.set({ showHud: !store.get().showHud }); break
+      case 'open': api.pickFile?.(); break
       case 'lasso': setTool(store.get().edit.tool === 'lasso' ? 'orbit' : 'lasso'); break
       case 'escape': setTool('orbit'); break
       case 'isolate': editor?.isolate(); break
@@ -139,17 +159,19 @@ function ViewerInner({ manifestUrl, theme, className, dpr, onApi }: PointCloudVi
 
   const message = !hasGpu ? 'WebGPU not available in this browser.' : status === 'error' ? error : null
   return (
-    <div className={`${tokens.root} ${styles.root} ${className ?? ''}`} data-theme={theme} data-compact={compact} data-tool={tool} ref={rootEl} tabIndex={0} onKeyDown={onKeyDown} onKeyUp={onKeyUp} onBlur={onBlur} onPointerDown={onPointerDown} onPointerUp={onPointerUp}>
+    <div className={`${tokens.root} ${styles.root} ${className ?? ''}`} data-theme={theme} data-compact={compact} data-tool={tool} ref={rootEl} tabIndex={0} onKeyDown={onKeyDown} onKeyUp={onKeyUp} onBlur={onBlur} onPointerDown={onPointerDown} onPointerUp={onPointerUp} onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+      <input ref={fileInput} type="file" accept={ACCEPT} hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) imp.open(f); rootEl.current?.focus() }} />
       <div data-pcv-hud ref={hudEl} className={styles.hud} />
       {loaded && <LassoOverlay api={api} root={rootEl} />}
       {compact && <button className={styles.cardsToggle} aria-expanded={cardsOpen} onMouseDown={(e) => e.preventDefault()} onClick={() => setCardsOpen((o) => !o)}>{cardsOpen ? 'Close' : 'Settings'}</button>}
       <div className={styles.side} hidden={compact && !cardsOpen}>
-        <Panel api={api} />
+        <Panel api={api} file={file} />
         <LayersPanel editor={loaded?.editor ?? null} />
       </div>
       <Toolbar editor={loaded?.editor ?? null} api={api} />
       {showKeys && <KeysOverlay />}
-      {message === null && status !== 'ready' && !error && <LoadingOverlay />}
+      <ImportOverlay state={imp.state} dragging={dragging} onDismiss={imp.dismiss} />
+      {message === null && status !== 'ready' && !error && !imp.state && !dragging && <LoadingOverlay />}
       {message !== null ? <div className={styles.message}>{message}</div>
         : loaded && <Scene buffers={loaded.buffers} manifest={loaded.manifest} handle={loaded.handle} editor={loaded.editor} api={api} hudEl={hudEl} dpr={dpr} accent={accent} />}
     </div>
