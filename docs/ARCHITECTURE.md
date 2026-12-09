@@ -262,7 +262,7 @@ Three ways in: drop a file on the viewer, the toolbar's Open, or `O` (a hidden `
 - The 0.8-unit PLY lassoes (102,206 points) and builds normals + AO (radius 0.009): nothing in the viewer assumes metres-scale extents.
 - Re-opened export at budget 50 % thins evenly (the re-chunk); its segment comes back with its count (1,009,358), and undo depth is 0.
 - Firefox (headless, Playwright `moz-firefox`) has no WebGPU adapter, on `main` as well; not a phase 8 change.
-- Bundle: page chunk 1,911.87 kB (533.03 kB gzip), `loader.worker` 16.75 kB, `import.worker` 28.28 kB.
+- Bundle: page chunk 1,911.87 kB (533.03 kB gzip), `loader.worker` 16.75 kB, `import.worker` 28.13 kB.
 
 ### Memory
 Measured by alternating the 20M-capped LAS and the 60k CSV ten times in one page (Chrome 159, forced GC before each sample; main-thread JS heap / GPU process footprint):
