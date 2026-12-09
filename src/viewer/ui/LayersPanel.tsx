@@ -49,7 +49,7 @@ export function LayersPanel({ editor }: { editor: Editor | null }) {
           ))}
           <div className={styles.footer}>
             <button className={styles.button} disabled={!ready || selected === 0} onMouseDown={keepFocus} onClick={() => editor?.saveSegment()}>Save selection as segment</button>
-            <button className={styles.button} disabled={!editor} onMouseDown={keepFocus} onClick={() => editor?.showAllLayers()}>Show all</button>
+            <button className={styles.button} disabled={!editor} onMouseDown={keepFocus} onClick={() => editor?.showAllLayers()}>Show all layers</button>
           </div>
         </>
       )}

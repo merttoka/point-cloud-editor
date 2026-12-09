@@ -82,7 +82,7 @@ The viewer fills its parent; give the parent a size.
 
 | prop | type | meaning |
 |---|---|---|
-| `manifestUrl` | `string` | URL of `manifest.json`; `points.bin` is resolved next to it |
+| `manifestUrl` | `string` | URL of `manifest.json`; `points.bin` is resolved next to it. A file the user drops on the viewer (or opens with Open / `O`) replaces it until they press Close; that file is parsed in a worker in the page and is not sent anywhere |
 | `theme?` | `'dark' \| 'light'` | palette; omitted = dark. Changing it re-themes in place |
 | `className?` | `string` | added to the root element |
 | `dpr?` | `number` | canvas pixel ratio override (default: device) |
@@ -114,7 +114,7 @@ Without `navigator.gpu` the root renders the message "WebGPU not available in th
 
 ### Worker
 
-The loader starts `new Worker(new URL('./loader.worker.ts', import.meta.url), { type: 'module' })`. Vite resolves and bundles that pattern (it emits `assets/loader.worker-*.js`) with no config. Other bundlers need their worker plugin (webpack 5 handles `new URL(…, import.meta.url)` natively; others vary). The viewer imports no `.wgsl` files and uses no `?raw` imports: every kernel is an inline template string passed to three's `wgslFn`/`wgsl`, so no `assetsInclude` or module declaration is needed.
+The loader starts `new Worker(new URL('./loader.worker.ts', import.meta.url), { type: 'module' })`, and opening a local file starts `import/import.worker.ts` the same way. Vite resolves and bundles that pattern (it emits `assets/loader.worker-*.js` and `assets/import.worker-*.js`) with no config. Other bundlers need their worker plugin (webpack 5 handles `new URL(…, import.meta.url)` natively; others vary). The viewer imports no `.wgsl` files and uses no `?raw` imports: every kernel is an inline template string passed to three's `wgslFn`/`wgsl`, so no `assetsInclude` or module declaration is needed.
 
 ### Toolchain notes
 
@@ -125,7 +125,7 @@ From a spike with the Lab's exact toolchain (its `package.json` + `package-lock.
 - `verbatimModuleSyntax`, `erasableSyntaxOnly`, `noUncheckedSideEffectImports`, `allowImportingTsExtensions`, `moduleResolution: bundler`: no changes needed.
 - `types: ["vite/client", "@webgpu/types"]`: needed as-is (`vite/client` types the `*.module.css` imports, `@webgpu/types` the GPU calls).
 - Vite config: none. The Lab's `assetsInclude: ['**/*.wgsl']` is harmless and unused by the viewer; the default `worker.format` works.
-- Bundle: one ~1.9 MB (526 kB gzip) chunk plus a 17 kB worker; Vite prints its >500 kB chunk warning. `lazy()`-load the page that hosts the viewer if that matters.
+- Bundle: one ~1.9 MB (533 kB gzip) chunk plus two workers (loader 17 kB, import 28 kB); Vite prints its >500 kB chunk warning. `lazy()`-load the page that hosts the viewer if that matters.
 
 ## Data
 

@@ -10,6 +10,14 @@ describe('ops', () => {
     expect(isolate(b, 'all')).toEqual({ min: 0, max: 4 })
     expect(Array.from(b)).toEqual([H, S, H, D, H])
   })
+  it('isolate without a visible subject changes nothing (it would hide every point)', () => {
+    const none = mk(0, 0, D)                                    // nothing selected
+    expect(isolate(none, 'all')).toBeNull(); expect(Array.from(none)).toEqual([0, 0, D])
+    const sideless = mk(S | A, S | A, 0)                        // split side B has no members
+    expect(isolate(sideless, 'B')).toBeNull(); expect(Array.from(sideless)).toEqual([S | A, S | A, 0])
+    const masked = mk(S, 0, 0)                                  // the only selected point sits in a hidden layer
+    expect(isolate(masked, 'all', (i) => i !== 0)).toBeNull(); expect(Array.from(masked)).toEqual([S, 0, 0])
+  })
   it('hide / delete take selected (with side filter) and clear selection + split bits', () => {
     const b = mk(S | A, S | B, S, 0)
     expect(hide(b, 'A')).toEqual({ min: 0, max: 0 })

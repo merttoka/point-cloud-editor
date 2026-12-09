@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { StoreContext, createStore, initialState, patchEdit, useStore, useViewerStore, type EditTool } from './state/store'
 import { useLoader } from './loader/useLoader'
 import { Scene, type ViewerApi } from './render/Scene'
 import { Panel } from './ui/Panel'
 import { LayersPanel } from './ui/LayersPanel'
-import { KeysOverlay, LoadingOverlay } from './ui/Overlays'
+import { ImportOverlay, KeysOverlay, LoadingOverlay } from './ui/Overlays'
 import { Toolbar } from './ui/Toolbar'
 import { LassoOverlay } from './ui/LassoOverlay'
 import { keyAction, modeFromEvent } from './ui/keys'
 import { createBenchHandle, type BenchHandle } from './bench/handle'
 import { createCpuReference } from './bench/cpuReference'
+import { useImport } from './import/useImport'
+import { ACCEPT } from './import/types'
 import styles from './PointCloudViewer.module.css'
 import tokens from './theme/tokens.module.css'
 
@@ -19,7 +21,7 @@ export type { BenchHandle } from './bench/handle'
 const COMPACT = { width: 640, height: 480 }
 
 export interface PointCloudViewerProps {
-  manifestUrl: string
+  manifestUrl: string     // the built-in dataset; a file the user opens replaces it until they close it
   theme?: 'dark' | 'light'
   className?: string
   dpr?: number            // canvas pixel ratio override (default: device)
@@ -40,9 +42,26 @@ function ViewerInner({ manifestUrl, theme, className, dpr, onApi }: PointCloudVi
   const store = useViewerStore()
   const status = useStore((s) => s.status)
   const error = useStore((s) => s.error)
+  const tool = useStore((s) => s.edit.tool)
   const hudEl = useRef<HTMLDivElement>(null)
   const api = useRef<ViewerApi>({ fit: () => {} }).current
-  const loaded = useLoader(manifestUrl, api)
+  // A file the user opened (drop, Open, O) wins over the prop until closed. It is parsed in a worker and never leaves the page.
+  const imp = useImport()
+  const local = imp.dataset
+  const loaded = useLoader(local ?? manifestUrl, api)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const pickFile = () => fileInput.current?.click()
+  const [dragging, setDragging] = useState(false)
+  // Both dragover and drop are prevented for file drags, or the browser (and an embedding iframe) navigates to the file.
+  const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes('Files')
+  const onDragOver = (e: DragEvent<HTMLDivElement>) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDragging(true) }
+  const onDragLeave = (e: DragEvent<HTMLDivElement>) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }
+  const onDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (!hasFiles(e)) return
+    e.preventDefault(); setDragging(false)
+    const f = e.dataTransfer.files[0]
+    if (f) imp.open(f)
+  }
   // One handle per dataset, built when the loader hands over buffers so the editor and CPU references exist. The handle
   // reads api.* lazily, so slots the <Canvas> runners fill in later still work. onApi is read through a ref so an inline
   // callback (a new identity every parent render) neither rebuilds the handle nor re-fires "once per dataset".
@@ -56,25 +75,38 @@ function ViewerInner({ manifestUrl, theme, className, dpr, onApi }: PointCloudVi
   }, [loaded, store, api])
   const hasGpu = typeof navigator !== 'undefined' && 'gpu' in navigator
   const [showKeys, setShowKeys] = useState(false)      // held `\`; transient, so not in the store
+  // Held Space in the lasso tool: the orbit tool until it is released, so a look around doesn't cost two tool switches.
+  const spring = useRef(false)
+  const endSpring = () => {
+    if (!spring.current) return
+    spring.current = false
+    if (store.get().edit.tool === 'orbit') patchEdit(store, { tool: 'lasso' })
+  }
 
   // Keys live on the root only (focus-scoped); nothing is attached to window/document.
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const tag = (e.target as HTMLElement).tagName
     if (tag === 'SELECT' || tag === 'INPUT') return   // Panel controls keep their own key behaviour
     if (e.code === 'Backslash') { if (!e.repeat) setShowKeys(true); e.preventDefault(); return }   // code, not key: stable across AltGr layouts on keyup
+    if (e.code === 'Space') {
+      if (e.target !== e.currentTarget) return        // a focused button or slider keeps its own Space
+      if (!e.repeat && store.get().edit.tool === 'lasso') { spring.current = true; patchEdit(store, { tool: 'orbit' }) }
+      e.preventDefault(); return                      // never scrolls the host page
+    }
     const action = keyAction(e)
     if (!action) return
     const editor = loaded?.editor   // gates itself on status/busy
-    const setTool = (tool: EditTool) => patchEdit(store, { tool })
+    const setTool = (tool: EditTool) => { spring.current = false; patchEdit(store, { tool }) }   // an explicit choice outlives a held Space
     switch (action) {
       case 'fit': api.fit(); break
       case 'hud': store.set({ showHud: !store.get().showHud }); break
+      case 'open': if (!store.get().edit.busy) pickFile(); break
       case 'lasso': setTool(store.get().edit.tool === 'lasso' ? 'orbit' : 'lasso'); break
       case 'escape': setTool('orbit'); break
       case 'isolate': editor?.isolate(); break
       case 'hide': editor?.hide(); break
       case 'delete': editor?.del(); break
-      case 'unhideAll': editor?.unhideAll(); break
+      case 'showAll': editor?.showAll(); break
       case 'clearSelection': editor?.clearSelection(); break
       case 'split': editor?.split(); break
       case 'undo': editor?.undo(); break
@@ -82,11 +114,11 @@ function ViewerInner({ manifestUrl, theme, className, dpr, onApi }: PointCloudVi
     }
     e.preventDefault()
   }
-  const onKeyUp = (e: KeyboardEvent<HTMLDivElement>) => { if (e.code === 'Backslash') setShowKeys(false) }
+  const onKeyUp = (e: KeyboardEvent<HTMLDivElement>) => { if (e.code === 'Backslash') setShowKeys(false); else if (e.code === 'Space') endSpring() }
   // Root onBlur is focusout: skip focus moves between descendants (Panel controls) so a held `\` stays shown.
-  const onBlur = (e: FocusEvent<HTMLDivElement>) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setShowKeys(false) }
+  const onBlur = (e: FocusEvent<HTMLDivElement>) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) { setShowKeys(false); endSpring() } }
 
-  // Click pick (orbit tool): down/up on the canvas within 4 px, coordinates in canvas CSS px.
+  // Click pick (orbit tool, not while Space only borrows it): down/up on the canvas within 4 px, coordinates in canvas CSS px.
   const down = useRef<{ x: number; y: number } | null>(null)
   const canvasPos = (e: PointerEvent<HTMLDivElement>) => {
     const t = e.target as HTMLElement
@@ -94,7 +126,7 @@ function ViewerInner({ manifestUrl, theme, className, dpr, onApi }: PointCloudVi
     const r = t.getBoundingClientRect()
     return { x: e.clientX - r.left, y: e.clientY - r.top }
   }
-  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => { down.current = e.button === 0 && store.get().edit.tool === 'orbit' ? canvasPos(e) : null }
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => { down.current = e.button === 0 && store.get().edit.tool === 'orbit' && !spring.current ? canvasPos(e) : null }
   const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
     const d = down.current; down.current = null
     if (e.button !== 0) return
@@ -126,19 +158,21 @@ function ViewerInner({ manifestUrl, theme, className, dpr, onApi }: PointCloudVi
 
   const message = !hasGpu ? 'WebGPU not available in this browser.' : status === 'error' ? error : null
   return (
-    <div className={`${tokens.root} ${styles.root} ${className ?? ''}`} data-theme={theme} data-compact={compact} ref={rootEl} tabIndex={0} onKeyDown={onKeyDown} onKeyUp={onKeyUp} onBlur={onBlur} onPointerDown={onPointerDown} onPointerUp={onPointerUp}>
+    <div className={`${tokens.root} ${styles.root} ${className ?? ''}`} data-theme={theme} data-compact={compact} data-tool={tool} ref={rootEl} tabIndex={0} onKeyDown={onKeyDown} onKeyUp={onKeyUp} onBlur={onBlur} onPointerDown={onPointerDown} onPointerUp={onPointerUp} onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+      <input ref={fileInput} type="file" accept={ACCEPT} hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) imp.open(f); rootEl.current?.focus() }} />
       <div data-pcv-hud ref={hudEl} className={styles.hud} />
-      {loaded && <LassoOverlay api={api} />}
+      {loaded && <LassoOverlay api={api} root={rootEl} />}
       {compact && <button className={styles.cardsToggle} aria-expanded={cardsOpen} onMouseDown={(e) => e.preventDefault()} onClick={() => setCardsOpen((o) => !o)}>{cardsOpen ? 'Close' : 'Settings'}</button>}
       <div className={styles.side} hidden={compact && !cardsOpen}>
-        <Panel api={api} />
+        <Panel api={api} file={local && { notes: local.notes, close: imp.close }} />
         <LayersPanel editor={loaded?.editor ?? null} />
       </div>
-      <Toolbar editor={loaded?.editor ?? null} api={api} />
+      <Toolbar editor={loaded?.editor ?? null} api={api} onOpen={pickFile} />
       {showKeys && <KeysOverlay />}
-      {message === null && status !== 'ready' && !error && <LoadingOverlay />}
+      <ImportOverlay state={imp.state} dragging={dragging} onDismiss={imp.dismiss} />
+      {message === null && status !== 'ready' && !error && !imp.state && !dragging && <LoadingOverlay />}
       {message !== null ? <div className={styles.message}>{message}</div>
-        : loaded && <Scene buffers={loaded.buffers} manifest={loaded.manifest} handle={loaded.handle} editor={loaded.editor} api={api} hudEl={hudEl} dpr={dpr} accent={accent} />}
+        : loaded && <Scene id={loaded.id} buffers={loaded.buffers} manifest={loaded.manifest} handle={loaded.handle} editor={loaded.editor} api={api} hudEl={hudEl} dpr={dpr} accent={accent} />}
     </div>
   )
 }

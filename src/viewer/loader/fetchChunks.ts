@@ -3,7 +3,7 @@ import { BYTES_PER_POINT } from '../format/quant'
 import type { Manifest, SegmentMeta } from './manifest'
 
 export type LoaderIn =
-  | { type: 'start'; binUrl: string; chunks: ChunkRef[]; pos?: [number, number, number] }
+  | { type: 'start'; binUrl: string; blob?: Blob; chunks: ChunkRef[]; pos?: [number, number, number] }   // blob: a local dataset, binUrl unused
   | { type: 'camera'; pos: [number, number, number] }
   | { type: 'dispose' }
   | { type: 'cpuBench'; words: Uint32Array; n: number; dqScale: [number, number, number]; radius: number; tableSize: number }
@@ -25,6 +25,11 @@ export interface LoaderIO {
   signal: AbortSignal
   concurrency?: number
   totalBytes?: number
+}
+
+/** A local dataset's points as a `fetch`: 200 without Content-Range, so `fetchAll` takes its whole-file path and slices the chunks. */
+export function blobFetch(blob: Blob): typeof fetch {
+  return () => Promise.resolve(new Response(blob))
 }
 
 export function rangeHeader(c: ChunkRef): string {

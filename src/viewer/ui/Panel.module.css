@@ -12,3 +12,4 @@
 .button:disabled { opacity: 0.5; cursor: default; }
 .table { display: grid; grid-template-columns: 1fr auto auto; gap: 2px 8px; color: var(--pcv-text-2); font: 11px/1.4 var(--pcv-mono); }
 .table span:nth-child(3n+2), .table span:nth-child(3n+3) { text-align: right; }
+.link { padding: 0; background: none; border: 0; color: var(--pcv-accent); font: inherit; text-decoration: underline; cursor: pointer; }

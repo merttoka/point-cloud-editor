@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { pointInPolygon, polyBounds, packPoly, simplifyPoly, decimatePoly, MAX_LASSO_VERTS } from './lasso'
+import { pointInPolygon, polyBounds, packPoly, simplifyPoly, decimatePoly, polyArea, MAX_LASSO_VERTS } from './lasso'
 
 const P = (...xy: number[]) => new Float32Array(xy)
 describe('pointInPolygon (even-odd)', () => {
@@ -43,6 +43,12 @@ describe('polygon helpers', () => {
     expect(out[0]).toEqual([0, 0])
     for (let i = 1; i < out.length; i++) expect(out[i][0]).toBeGreaterThan(out[i - 1][0])
     expect(decimatePoly(poly.slice(0, 256))).toHaveLength(256)
+  })
+  it('polyArea: a stroke that encloses nothing has no area (straight or doubled-back drags)', () => {
+    expect(polyArea([[0, 0], [10, 0], [10, 10], [0, 10]])).toBe(100)
+    expect(polyArea([[0, 10], [10, 10], [10, 0], [0, 0]])).toBe(100)   // winding does not matter
+    expect(polyArea([[300, 300], [360, 300], [420, 300]])).toBe(0)
+    expect(polyArea([[0, 0], [50, 50], [0, 0]])).toBe(0)
   })
   it('simplifyPoly drops near-duplicate vertices', () => {
     expect(simplifyPoly([[0, 0], [1, 0], [5, 0], [5.5, 0], [10, 0]], 2)).toEqual([[0, 0], [5, 0], [10, 0]])

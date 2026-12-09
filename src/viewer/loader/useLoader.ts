@@ -6,50 +6,79 @@ import { createPointBuffers, type PointBuffers } from '../render/PointBuffers'
 import { createPointMaterial, type PointMaterialHandle } from '../render/pointMaterial'
 import { createEditor, type Editor } from '../edit/editor'
 import { applySegmentBytes, classCounts } from '../edit/layers'
-import { initialState, patchEdit, useViewerStore, type Segment } from '../state/store'
+import { initialState, patchEdit, useViewerStore, type Segment, type Store, type ViewerState } from '../state/store'
 import { homePose, type ViewerApi } from '../render/Scene'
 import { BENCH_CAP, benchWords, tableSizeFor } from '../compute/params'
 import { dequantScale, WORDS_PER_POINT } from '../format/quant'
 import { download } from '../ui/download'
+import type { LocalDataset } from '../import/types'
 
 type BenchResult = { normals: Uint32Array; ao: Uint8Array; n: number } | null
 
+/** A manifest URL (fetched, chunks streamed by Range) or a dataset already in memory (an opened file). */
+export type DatasetSource = string | LocalDataset
+
 export interface Loaded {
+  id: number          // one per opened dataset: the key the scene remounts its per-dataset children on
   manifest: Manifest
   binUrl: string
   segmentsUrl: string | null
+  local: LocalDataset | null
   buffers: PointBuffers
   handle: PointMaterialHandle
   editor: Editor
 }
 
-export function useLoader(manifestUrl: string, api: ViewerApi): Loaded | null {
+// Everything that describes the previous dataset's points goes back to its initial value; view settings (budget, point size,
+// colour map, EDL, the compute radius) carry over. Lit shading needs normals and Segments needs segments, neither of which
+// the new dataset has yet.
+function datasetReset(s: ViewerState): Partial<ViewerState> {
+  return {
+    status: 'loading', error: undefined, manifest: null, loaded: { points: 0, chunks: 0 }, loadMs: null,
+    layers: initialState.layers, edit: initialState.edit, bench: initialState.bench,
+    compute: { ...initialState.compute, radiusMul: s.compute.radiusMul },
+    shading: 'flat', colorMode: s.colorMode === 'segments' ? 'height' : s.colorMode,
+  }
+}
+
+// Resets the store and builds the buffers / material / editor for `source`; returns the cancel. A module function, not the
+// effect's body: React keeps an effect's cleanup until its deps next change, and a cleanup created inside the hook would
+// hold that render's scope, whose `loaded` is the dataset being replaced, for as long as the new one stays open.
+let opened = 0
+
+function openSource(source: DatasetSource, store: Store<ViewerState>, onLoaded: (l: Loaded) => void): () => void {
+  let cancelled = false
+  store.set(datasetReset(store.get()))
+  const open = typeof source === 'string' ? fetchManifest(source).then((r) => ({ ...r, local: null }))
+    : Promise.resolve({ manifest: source.manifest, binUrl: '', segmentsUrl: null, local: source })
+  open.then(({ manifest, binUrl, segmentsUrl, local }) => {
+    if (cancelled) return
+    const buffers = createPointBuffers(manifest.pointCount, manifest.chunks.length)
+    const handle = createPointMaterial(buffers, manifest, store.get())
+    const editor = createEditor(buffers, manifest, store)
+    store.set({ manifest })
+    onLoaded({ id: ++opened, manifest, binUrl, segmentsUrl, local, buffers, handle, editor })
+  }).catch((err: unknown) => {
+    if (!cancelled) store.set({ status: 'error', error: String(err) })
+  })
+  return () => { cancelled = true }
+}
+
+export function useLoader(source: DatasetSource, api: ViewerApi): Loaded | null {
   const store = useViewerStore()
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const uploadLog = useRef<number[]>([])
   const loadT0 = useRef(0)   // manifest fetch start; read when the worker reports done
 
   useEffect(() => {
-    let cancelled = false
-    store.set({ status: 'loading', error: undefined, manifest: null, loaded: { points: 0, chunks: 0 }, loadMs: null, layers: initialState.layers })
     loadT0.current = performance.now()
-    fetchManifest(manifestUrl).then(({ manifest, binUrl, segmentsUrl }) => {
-      if (cancelled) return
-      const buffers = createPointBuffers(manifest.pointCount, manifest.chunks.length)
-      const handle = createPointMaterial(buffers, manifest, store.get())
-      const editor = createEditor(buffers, manifest, store)
-      store.set({ manifest })
-      setLoaded({ manifest, binUrl, segmentsUrl, buffers, handle, editor })
-    }).catch((err: unknown) => {
-      if (!cancelled) store.set({ status: 'error', error: String(err) })
-    })
-    return () => { cancelled = true }
-  }, [store, manifestUrl])
+    return openSource(source, store, setLoaded)
+  }, [store, source])
 
   useEffect(() => {
     if (!loaded) return
-    const { manifest, binUrl, buffers, segmentsUrl } = loaded
-    const t0 = loadT0.current   // this dataset's; a later manifestUrl swap must not re-base a still-streaming worker's loadMs
+    const { manifest, binUrl, buffers, segmentsUrl, local } = loaded
+    const t0 = loadT0.current   // this dataset's; a later source swap must not re-base a still-streaming worker's loadMs
     const centroid = centroidOf(manifest.bounds)
     const worker = new Worker(new URL('./loader.worker.ts', import.meta.url), { type: 'module' })
     const chunks: ChunkRef[] = manifest.chunks.map((c, index) => {
@@ -60,6 +89,9 @@ export function useLoader(manifestUrl: string, api: ViewerApi): Loaded | null {
     let disposed = false
     let benchResolve: ((r: BenchResult) => void) | null = null
     let benchN = 0
+    // A change of source resets the store one render before this effect is cleaned up; until then this worker's messages
+    // are about a dataset the store has already let go of.
+    const current = () => store.get().manifest === manifest
     // Class counts once (one pass over the words, ~30 ms at 20M) and the exported segment table, both before `ready` so the
     // Layers card never shows zeros. A missing/short segments.bin only costs the segments (warned), never the dataset.
     const finish = async () => {
@@ -67,22 +99,26 @@ export function useLoader(manifestUrl: string, api: ViewerApi): Loaded | null {
         const counts = classCounts(buffers.qpos.array as Uint32Array, manifest.pointCount)
         let segments: Segment[] = []
         const table = manifest.segments ?? []
-        if (table.length > 0 && segmentsUrl) {
+        const from = local ? local.segments : segmentsUrl   // bytes of an opened file, or the URL next to the manifest
+        if (table.length > 0 && from) {
           try {
-            const res = await fetch(segmentsUrl)
-            if (!res.ok) throw new Error(`HTTP ${res.status}`)
-            const bytes = new Uint8Array(await res.arrayBuffer())
+            let bytes = from
+            if (typeof bytes === 'string') {
+              const res = await fetch(bytes)
+              if (!res.ok) throw new Error(`HTTP ${res.status}`)
+              bytes = new Uint8Array(await res.arrayBuffer())
+            }
             if (bytes.length !== manifest.pointCount) throw new Error(`${bytes.length} bytes for ${manifest.pointCount} points`)
             const r = applySegmentBytes(buffers.segBytes, bytes, table)
             if (r.unknown > 0) console.warn(`segments: dropped ${r.unknown} points whose id is not in the manifest table`)
             if (!disposed) buffers.uploadSegRange(0, manifest.pointCount - 1)
             segments = r.segments
-          } catch (err) { console.warn(`segments: ${String(err)} (${segmentsUrl}); opening without segments`) }
+          } catch (err) { console.warn(`segments: ${String(err)} (${typeof from === 'string' ? from : 'the opened file'}); opening without segments`) }
         } else if (table.length > 0 || segmentsUrl) {
-          console.warn(`segments: ${table.length > 0 ? 'manifest.segments present but no segmentsUrl' : 'segmentsUrl present but no manifest.segments'}; opening without segments`)
+          console.warn(`segments: ${table.length > 0 ? 'manifest.segments present but no segments data' : 'segmentsUrl present but no manifest.segments'}; opening without segments`)
         }
-        if (disposed) return
-        store.set({ layers: { classCounts: counts, classVisible: {}, segments }, status: 'ready', loadMs: performance.now() - t0 })
+        if (disposed || !current()) return
+        store.set({ layers: { ...initialState.layers, classCounts: counts, segments }, status: 'ready', loadMs: performance.now() - t0 })
         api.sendCamera = undefined
       } catch (err) {
         // Mirrors the worker's own 'error' branch below — a throw outside the segments block (e.g. classCounts) must not
@@ -112,7 +148,7 @@ export function useLoader(manifestUrl: string, api: ViewerApi): Loaded | null {
         buffers.loaded[msg.index] = 1
         points += manifest.chunks[msg.index].count
         n += 1
-        store.set({ loaded: { points, chunks: n } })
+        if (current()) store.set({ loaded: { points, chunks: n } })
       } else if (msg.type === 'done') {
         void finish()
       } else if (n > 0) {
@@ -123,7 +159,7 @@ export function useLoader(manifestUrl: string, api: ViewerApi): Loaded | null {
       }
     }
     // Seed the queue with the pose the scene fits to, so the first chunks fetched are the ones in view.
-    const start: LoaderIn = { type: 'start', binUrl, chunks, pos: homePose(manifest).pos }
+    const start: LoaderIn = { type: 'start', binUrl, blob: local?.points, chunks, pos: homePose(manifest).pos }
     worker.postMessage(start)
     api.sendCamera = (pos) => { const m: LoaderIn = { type: 'camera', pos }; worker.postMessage(m) }
     api.uploadLog = () => uploadLog.current.slice()

@@ -213,4 +213,32 @@ describe('editor layers', () => {
     expect(Array.from(buffers.masks.words).every((w) => w === 0xffffffff)).toBe(true)
     expect(store.get().layers.segments[0].visible).toBe(true)
   })
+  it('isolate with nothing selected is a no-op; showAll unhides points and unmasks layers', () => {
+    const { buffers, store, editor } = setupClassed()
+    editor.isolate()
+    expect(store.get().edit).toMatchObject({ undoDepth: 0, counts: { hidden: 0 } })
+    editor.selectLayer({ class: 6 }, 'replace'); editor.isolate()
+    expect(store.get().edit.counts.hidden).toBe(5)
+    editor.soloLayer({ class: 6 })
+    expect(store.get().layers.masked).toBe(true)
+    editor.showAll()
+    expect(store.get().edit.counts.hidden).toBe(0)
+    expect(store.get().layers.masked).toBe(false)
+    expect(Array.from(buffers.masks.words).every((w) => w === 0xffffffff)).toBe(true)
+    editor.undo()                                    // the unhide is one undo step; layer visibility stays outside the ring
+    expect(store.get().edit.counts.hidden).toBe(5)
+    expect(store.get().layers.masked).toBe(false)
+  })
+  it('masked follows the masks, including the unsegmented bit a segment solo clears', () => {
+    const { store, editor } = setupClassed()
+    editor.setLayerVisible({ class: 2 }, false)
+    expect(store.get().layers.masked).toBe(true)
+    editor.showAll()                                 // nothing flag-hidden: still clears the layer masks
+    expect(store.get().layers).toMatchObject({ masked: false, classVisible: {} })
+    editor.selectLayer({ class: 6 }, 'replace'); editor.saveSegment()
+    editor.soloLayer({ segment: 1 })                 // every class row and the one segment row read visible
+    expect(store.get().layers.masked).toBe(true)
+    editor.showAllLayers()
+    expect(store.get().layers.masked).toBe(false)
+  })
 })

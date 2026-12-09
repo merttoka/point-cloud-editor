@@ -1,5 +1,5 @@
 import { ChunkQueue } from './chunkQueue'
-import { fetchAll, type LoaderIn, type LoaderOut } from './fetchChunks'
+import { blobFetch, fetchAll, type LoaderIn, type LoaderOut } from './fetchChunks'
 import { BYTES_PER_POINT, WORDS_PER_POINT } from '../format/quant'
 import { buildZip, compactPoints, exportManifest } from '../edit/export'
 import { runCpu } from '../compute/cpu/run'
@@ -40,7 +40,7 @@ ctx.onmessage = (e) => {
   ac = new AbortController()
   const totalBytes = msg.chunks.reduce((max, c) => Math.max(max, (c.offset + c.count) * BYTES_PER_POINT), 0)
   fetchAll(msg.binUrl, queue, {
-    fetch: (input, init) => fetch(input, init),
+    fetch: msg.blob ? blobFetch(msg.blob) : (input, init) => fetch(input, init),
     post: (index, words) => ctx.postMessage({ type: 'chunk', index, words }, [words.buffer]),
     signal: ac.signal,
     totalBytes,

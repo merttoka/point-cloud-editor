@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { ChunkQueue, type ChunkRef } from './chunkQueue'
-import { rangeHeader, sliceChunk, fetchAll } from './fetchChunks'
+import { blobFetch, rangeHeader, sliceChunk, fetchAll } from './fetchChunks'
 
 const chunks: ChunkRef[] = [
   { index: 0, offset: 0, count: 3, centre: [0, 0, 0] },
@@ -151,5 +151,20 @@ describe('fetchAll', () => {
     const posted: number[] = []
     await fetchAll('https://x.test/points.bin', q, { fetch: rangeFetch([]), post: (i) => posted.push(i), signal: ac.signal })
     expect(posted).toEqual([])
+  })
+})
+
+describe('blobFetch (a local dataset)', () => {
+  it('streams every chunk of an in-memory points.bin through the whole-file path', async () => {
+    const words = Uint32Array.from({ length: 20 }, (_, i) => i * 7)   // 10 points
+    const chunks = [{ index: 0, offset: 0, count: 4, centre: [0, 0, 0] as [number, number, number] }, { index: 1, offset: 4, count: 6, centre: [5, 0, 0] as [number, number, number] }]
+    const got = new Map<number, Uint32Array>()
+    await fetchAll('', new ChunkQueue(chunks), { fetch: blobFetch(new Blob([words])), post: (i, w) => got.set(i, w), signal: new AbortController().signal, totalBytes: 80 })
+    expect(Array.from(got.get(0)!)).toEqual(Array.from(words.subarray(0, 8)))
+    expect(Array.from(got.get(1)!)).toEqual(Array.from(words.subarray(8, 20)))
+  })
+  it('a blob of the wrong size is an error, not a short dataset', async () => {
+    const q = new ChunkQueue([{ index: 0, offset: 0, count: 4, centre: [0, 0, 0] }])
+    await expect(fetchAll('', q, { fetch: blobFetch(new Blob([new Uint8Array(16)])), post: () => {}, signal: new AbortController().signal, totalBytes: 32 })).rejects.toThrow(/expected 32 bytes/)
   })
 })

@@ -11,7 +11,7 @@ Hero video: [`docs/media/hero.webm`](docs/media/hero.webm) ([mp4](docs/media/her
 
 A WebGPU point cloud viewer and editor for 2–20M-point LiDAR, written from scratch.
 It streams the cloud into GPU storage buffers, then builds normals and ambient occlusion with WGSL compute.
-You can select, hide, delete, split and export points on the GPU, and every performance number here comes from a committed bench file.
+You can select, hide, delete, split and export points on the GPU, open your own LAS / PLY / XYZ file by dropping it on the page, and every performance number here comes from a committed bench file.
 
 It started as a portfolio piece: can a browser handle a real city block of LiDAR, 20 million points, without an octree or a server? Here it can. One 1 km² downtown Vancouver tile, subsampled to 20M points, draws at 30 fps (60 fps at half the point budget), and its surface normals and AO take 1.2 s of GPU time on an M4 Max. Lasso and pick run as compute kernels over the same buffers the renderer draws from. It is built on three.js 0.186 (`three/webgpu`, TSL + raw WGSL), React Three Fiber 9 and a small Python preprocessing pipeline.
 
@@ -30,21 +30,24 @@ Needs a browser with WebGPU (measured in Chrome 153); without it the page shows 
 ## Controls
 | Input | Action |
 |---|---|
-| drag / wheel | orbit / zoom (OrbitControls, +Z up; orbit tool only) |
+| drag / wheel / right-drag | orbit / zoom / pan (OrbitControls, +Z up). Wheel, right-drag and two-finger gestures also work in the lasso tool; the cursor shows the tool (grab = orbit, crosshair = lasso) |
 | click | pick the nearest rendered point under the cursor (< 4 px pointer travel) → replace selection; miss clears it |
 | `⇧` click / `⌥` click | add / subtract the picked point |
-| `L`, drag | lasso tool: drag a polygon on the SVG overlay (simplified at 2 px; longer strokes decimated to ≤ 256 vertices), release → replace; `⇧` add, `⌥` subtract; double-click or `Esc` → orbit |
-| `I` / `X` / `Delete` | isolate (hide everything else) / hide / delete the selection (or the chosen split side) |
-| `U` / `C` | unhide all / clear selection |
-| `S` | split: RANSAC + PCA plane through the selection, tags sides A / B (toolbar select `all / A / B` scopes the next op) |
+| `L`, drag | lasso tool: drag a polygon with the left button or one finger (simplified at 2 px; longer strokes decimated to ≤ 256 vertices), release → replace; `⇧` add, `⌥` subtract; a stroke enclosing < 16 px² is ignored; double-click or `Esc` → orbit |
+| `Space` (hold) | orbit while in the lasso tool; release returns to the lasso |
+| `I` / `X` / `Delete` | isolate (hide everything else) / hide / delete the selection (or the chosen split side); with nothing selected they do nothing |
+| `U` / `C` | show all (unhides points and layers: the way out of isolate, hide and solo) / clear selection |
+| `S` | split: RANSAC + PCA plane through the selection, tags sides A / B (toolbar select `Both / Side A / Side B` scopes the next op) |
 | `⌘Z` / `⇧⌘Z` (`Ctrl` on Linux/Windows) | undo / redo |
 | `F` | refit camera to dataset |
 | `H` | toggle HUD |
+| `O`, or drop a file on the viewer | open a local point cloud: `.las`, `.ply`, `.xyz` / `.csv` / `.txt` / `.pts`, or an exported `.zip` (see *Open your own file*) |
 | `\` (hold) | show the key list |
-| toolbar (bottom-left) | Orbit / Lasso, Isolate, Hide, Delete, Unhide all, Clear, Split + side, Undo / Redo, Export; counts `sel · hidden · deleted`, last lasso `gpu / readback ms`, last `pick ms` |
+| toolbar (bottom-left, wraps beside the side column) | Orbit / Lasso, Isolate, Hide, Delete, Show all (outlined, with the hidden count, while anything is hidden), Clear, Split + side, Undo / Redo, Open, Export; `sel` / `del` counts appear only when non-zero (exact numbers in the tooltips) |
+| HUD (top-left) | stacked lines: fps · frame ms, draws · tris (exact), points · budget, then the last lasso `gpu / readback ms` and `pick ms` |
 | panel | point budget %, point size px, colour mode (height / intensity / class / segments), colormap, EDL on/off, radius (1–4 px), strength (0–4), build normals + AO (radius 2–10 × spacing, default 6×), shading (flat / lit / lit + AO / normals debug), CPU benchmark, verify |
-| layers card (right, below the panel) | Classes: one row per class present (swatch, name, count, eye); Segments: your saved selections (colour, name, count, eye, ×). Click a row → select it (`⇧` add, `⌥` subtract), double-click → solo, eye → hide/show, Show all. Hidden layers are skipped by pick, lasso and every op |
-Keys work only while the viewer has focus (click it first) and are ignored from the panel's form controls. A centred progress card covers the load; it unmounts on ready. A phone-sized viewer (under 640 px wide or 480 px tall) folds the panel and layers card behind a **Settings** button (top-right) and keeps the toolbar to one row that scrolls sideways.
+| layers card (right, below the panel) | Classes: one row per class present (swatch, name, count, eye); Segments: your saved selections (colour, name, count, eye, ×). Click a row → select it (`⇧` add, `⌥` subtract), double-click → solo, eye → hide/show, Show all layers. Hidden layers are skipped by pick, lasso and every op |
+Keys work only while the viewer has focus (click it first) and are ignored from the panel's form controls. A centred progress card covers the load; it unmounts on ready. A phone-sized viewer (under 640 px wide or 480 px tall) folds the panel and layers card behind a **Settings** button (top-right) and keeps the toolbar to one row that scrolls sideways (an error or a live Show all moves to its start).
 
 Panel sliders are the Lab's one slider (`src/viewer/ui/Slider.tsx`, a copy of portfolio-web-labs' on a CSS module): a mouse drag follows the pointer's travel, Shift moves it a tenth as far; scrolling sideways over the track moves the value (Alt lets a vertical wheel do it), a vertical scroll stays the page's; on touch a sideways drag locks the slider, a vertical swipe scrolls the panel, and − / + steppers nudge one step. The value always lands on its step grid; a coarse grid marks its stops.
 
@@ -52,7 +55,21 @@ Panel sliders are the Lab's one slider (`src/viewer/ui/Slider.tsx`, a copy of po
 One flag byte per point (`hidden 1 · selected 2 · deleted 4 · splitA 8 · splitB 16`) lives in the 20 MB `flags` storage buffer the vertex stage already reads; a `Uint8Array` view of the same words is the CPU source of truth. Pick and lasso run as WGSL compute over the rendered prefix of every chunk (the budget slider decides what is pickable), lasso writes flags on the GPU and reads the whole buffer back into the mirror; isolate / hide / delete / split / undo mutate the mirror and upload the touched word range. Hidden and deleted points collapse to zero-size quads; selected points tint with the theme accent (`--pcv-accent`), split sides teal / orange. Undo ring: 30 commands or 256 MB of saved bytes, whichever first — a whole-buffer edit (lasso, isolate, unhide, split, hide/delete) saves N bytes, so ≈13 such edits at 20M; at 2M the 30-command cap binds first; picks save only the selection's index range.
 
 ### Export
-Export writes `export.zip` = `manifest.json` + `points.bin` in the same v1 layout the loader reads (one chunk, deleted points dropped, hidden kept, bounds unchanged); compaction and zipping (`fflate`, stored) run in the loader worker. Re-open by unzipping into `public/data/<folder>/` and loading `http://localhost:5173/point-cloud/app/?data=<folder>` (`[a-z0-9-]+`; default `demo`) — a fresh page load, not an in-place dataset switch.
+Export writes `export.zip` = `manifest.json` + `points.bin` in the same v1 layout the loader reads (one chunk, deleted points dropped, hidden kept, bounds unchanged); compaction and zipping (`fflate`, stored) run in the loader worker. Re-open it by dropping the zip back on the viewer (*Open your own file*); unzipping into `public/data/<folder>/` and loading `?data=<folder>` (`[a-z0-9-]+`; default `demo`) still works for a dataset you want to serve.
+
+### Open your own file
+Drop a file anywhere on the viewer, press **Open** in the toolbar, or `O`. It is parsed in a worker in your browser and never uploaded; the panel shows its name, what the import assumed, and a **Close** link back to the built-in tile. Opening a file discards unsaved edits of the cloud on screen (Export first).
+
+| Format | What is read |
+|---|---|
+| exported `.zip` | the zip **Export** writes, segments included; this is save / resume. It is re-chunked on open (an export is one chunk in source order, and the budget slider draws a prefix of each chunk) |
+| `.las` 1.2 – 1.4, point formats 0 – 10, uncompressed | x y z, intensity, classification; feet (US survey or international) are converted from the WKT or GeoKey unit, no unit found → metres |
+| `.ply` ascii / binary little- or big-endian | `x y z`, `intensity` / `scalar_Intensity`, `classification` / `class` / `label`; `red green blue` becomes brightness → intensity when there is no intensity |
+| `.xyz` `.csv` `.txt` `.pts` | one point per line, space / tab / comma / semicolon; a header row names the columns, otherwise `x y z [intensity] [r g b]` by position |
+
+Limits: more than 20M points → a uniform random 20M is kept (reservoir sampling, the file is read in 8 MB blocks and never held whole). **LAZ is not read** (it needs a decoder outside this repo's dependency list): decompress first, e.g. `laszip -i in.laz -o out.las`. The app's format has no RGB attribute, PLY / text are taken as metres with Z up, and COPC / EPT are out of scope.
+
+![A 300k-point PLY opened from disk, lassoed and lit](docs/media/open-file.png)
 
 ### Layers
 Every class the tile carries is a row; a segment is a named group of points you save from the current selection (one `segId` byte per point, exclusive, ≤ 255 segments). Class and segment visibility are two independent masks read by the vertex stage and the select kernels, so hiding ground and vegetation and lassoing a roof selects the building alone. Segment save / rename / recolour / delete are outside the undo ring; selecting a layer goes through it like a lasso. Export writes `segments.bin` + a `segments` table into the manifest (optional fields; a plain export is unchanged) and re-open restores the rows; visibility is not persisted. The Segments colour mode paints each segment with its colour and everything else grey. Saving clears the selection (one undo step) so the new colour shows at once; click the row to select it again.
@@ -182,6 +199,7 @@ Measured 2026-09-30 under `vite preview` (same server phase 6 used, so the 20M f
 - **Loading**: a module worker fetches chunks with HTTP `Range` and uploads them into one `qpos` storage buffer. Chunks render as they arrive, 256 sprite draws.
 - **Rendering**: sprite quads in TSL (height / intensity / class colour, lit + AO shading) feed an EDL post pass. One `flags` byte per point drives hide/delete (collapsed quads) and selection tint. One `segId` byte per point and a 9-word layer mask drive per-layer visibility (masked quads collapse) and the Segments colour mode.
 - **Compute**: raw WGSL through `wgslFn`, in this order: spatial hash (count → scan → scatter), radius-PCA normals, tangent-plane AO. The CPU twin in the worker runs the bench and verify.
+- **Opening a file**: `src/viewer/import/` is a TypeScript port of `preprocess.py` (same quantisation, intensity stretch and chunk order, checked against Python-written fixtures) running in its own worker; the result reaches the loader as a `Blob` instead of a URL.
 - **Editing**: pick and lasso are compute kernels over the rendered prefix. Isolate/hide/delete/split/undo mutate a CPU mirror of `flags` and upload the touched range. Export writes a zip in the loader's own format. Layers: class rows, saved segments, masks honoured by the kernels and the CPU ops; segments export/import.
 
 Details, measured findings and the deferred backlog: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
