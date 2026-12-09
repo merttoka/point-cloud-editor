@@ -1,0 +1,94 @@
+{
+ "version": 1,
+ "name": "wkt_ftus",
+ "source": "",
+ "license": "",
+ "crs": "COMPD_CS[\"NAD83 / California zone 5 (ftUS) + NAVD88 height (ftUS)\",PROJCS[\"NAD83 / California zone 5 (ftUS)\",GEOGCS[\"NAD83\",DATUM[\"North_American_Datum_1983\",SPHEROID[\"GRS 1980\",6378137,298.257222101]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],UNIT[\"US survey foot\",0.304800609601219]],VERT_CS[\"NAVD88 height (ftUS)\",VERT_DATUM[\"North American Vertical Datum 1988\",2005],UNIT[\"US survey foot\",0.304800609601219],AXIS[\"Up\",UP]]]",
+ "units": "m",
+ "bounds": {
+  "min": [
+   0.024384048768097535,
+   0.09144018288036575,
+   0.01524003048006096
+  ],
+  "max": [
+   127.26339852679706,
+   127.48895097790194,
+   15.233934467868936
+  ]
+ },
+ "pointCount": 1500,
+ "bytesPerPoint": 8,
+ "file": "points.bin",
+ "classMap": {
+  "2": "Ground",
+  "5": "High Vegetation",
+  "6": "Building"
+ },
+ "chunks": [
+  {
+   "offset": 0,
+   "count": 372,
+   "bounds": {
+    "min": [
+     0.2651765303530607,
+     0.09144018288036575,
+     0.14020828041656083
+    ],
+    "max": [
+     63.99898399796799,
+     63.98679197358395,
+     15.230886461772922
+    ]
+   }
+  },
+  {
+   "offset": 372,
+   "count": 365,
+   "bounds": {
+    "min": [
+     64.3495046990094,
+     0.24079248158496316,
+     0.0731521463042926
+    ],
+    "max": [
+     127.26339852679706,
+     64.04775209550418,
+     15.078486156972312
+    ]
+   }
+  },
+  {
+   "offset": 737,
+   "count": 392,
+   "bounds": {
+    "min": [
+     0.024384048768097535,
+     64.09652019304038,
+     0.021336042672085345
+    ],
+    "max": [
+     63.79476758953518,
+     127.35483870967741,
+     15.230886461772922
+    ]
+   }
+  },
+  {
+   "offset": 1129,
+   "count": 371,
+   "bounds": {
+    "min": [
+     64.06604013208026,
+     64.47752095504191,
+     0.01524003048006096
+    ],
+    "max": [
+     127.11099822199644,
+     127.48895097790194,
+     15.233934467868936
+    ]
+   }
+  }
+ ]
+}
