@@ -145,6 +145,8 @@ Per-phase specs live in `2026-09-15-phase-N-*-design.md` and refine this documen
 
 - **A12 Lab integration = proxy + iframe** (phase 6 spec P6-1): the app deploys as its own Vercel project under `/point-cloud/app/`, and the Lab proxies that path and iframes it. Data comes from a build-time fetch of the release assets (P6-2). (Numbered A12 because A11 is already taken by phase 4b.)
 
+- **A13 Lasso keeps the camera live** (Nov 3 review). In the lasso tool OrbitControls stays enabled with the left button and the one-finger gesture unmapped; `LassoOverlay` only draws and the stroke is read on the viewer root, so wheel, right-drag and two-finger gestures keep navigating, and held `Space` borrows the orbit tool. Supersedes ruling 6 of the phases 3–6 spec review (`controls.enabled = false` in lasso mode).
+
 ## Out of scope (YAGNI)
 
 Octree LOD, multi-tile mosaics, mesh reconstruction, server backend, mobile touch editing, WebGL fallback, split-box gizmo.

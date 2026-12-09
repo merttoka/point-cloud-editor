@@ -30,21 +30,23 @@ Needs a browser with WebGPU (measured in Chrome 153); without it the page shows 
 ## Controls
 | Input | Action |
 |---|---|
-| drag / wheel | orbit / zoom (OrbitControls, +Z up; orbit tool only) |
+| drag / wheel / right-drag | orbit / zoom / pan (OrbitControls, +Z up). Wheel, right-drag and two-finger gestures also work in the lasso tool; the cursor shows the tool (grab = orbit, crosshair = lasso) |
 | click | pick the nearest rendered point under the cursor (< 4 px pointer travel) → replace selection; miss clears it |
 | `⇧` click / `⌥` click | add / subtract the picked point |
-| `L`, drag | lasso tool: drag a polygon on the SVG overlay (simplified at 2 px; longer strokes decimated to ≤ 256 vertices), release → replace; `⇧` add, `⌥` subtract; double-click or `Esc` → orbit |
-| `I` / `X` / `Delete` | isolate (hide everything else) / hide / delete the selection (or the chosen split side) |
-| `U` / `C` | unhide all / clear selection |
-| `S` | split: RANSAC + PCA plane through the selection, tags sides A / B (toolbar select `all / A / B` scopes the next op) |
+| `L`, drag | lasso tool: drag a polygon with the left button or one finger (simplified at 2 px; longer strokes decimated to ≤ 256 vertices), release → replace; `⇧` add, `⌥` subtract; a stroke enclosing < 16 px² is ignored; double-click or `Esc` → orbit |
+| `Space` (hold) | orbit while in the lasso tool; release returns to the lasso |
+| `I` / `X` / `Delete` | isolate (hide everything else) / hide / delete the selection (or the chosen split side); with nothing selected they do nothing |
+| `U` / `C` | show all (unhides points and layers: the way out of isolate, hide and solo) / clear selection |
+| `S` | split: RANSAC + PCA plane through the selection, tags sides A / B (toolbar select `Both / Side A / Side B` scopes the next op) |
 | `⌘Z` / `⇧⌘Z` (`Ctrl` on Linux/Windows) | undo / redo |
 | `F` | refit camera to dataset |
 | `H` | toggle HUD |
 | `\` (hold) | show the key list |
-| toolbar (bottom-left) | Orbit / Lasso, Isolate, Hide, Delete, Unhide all, Clear, Split + side, Undo / Redo, Export; counts `sel · hidden · deleted`, last lasso `gpu / readback ms`, last `pick ms` |
+| toolbar (bottom-left, wraps beside the side column) | Orbit / Lasso, Isolate, Hide, Delete, Show all (outlined, with the hidden count, while anything is hidden), Clear, Split + side, Undo / Redo, Export; `sel` / `del` counts appear only when non-zero (exact numbers in the tooltips) |
+| HUD (top-left) | stacked lines: fps · frame ms, draws · tris, points · budget, then the last lasso `gpu / readback ms` and `pick ms` |
 | panel | point budget %, point size px, colour mode (height / intensity / class / segments), colormap, EDL on/off, radius (1–4 px), strength (0–4), build normals + AO (radius 2–10 × spacing, default 6×), shading (flat / lit / lit + AO / normals debug), CPU benchmark, verify |
-| layers card (right, below the panel) | Classes: one row per class present (swatch, name, count, eye); Segments: your saved selections (colour, name, count, eye, ×). Click a row → select it (`⇧` add, `⌥` subtract), double-click → solo, eye → hide/show, Show all. Hidden layers are skipped by pick, lasso and every op |
-Keys work only while the viewer has focus (click it first) and are ignored from the panel's form controls. A centred progress card covers the load; it unmounts on ready. A phone-sized viewer (under 640 px wide or 480 px tall) folds the panel and layers card behind a **Settings** button (top-right) and keeps the toolbar to one row that scrolls sideways.
+| layers card (right, below the panel) | Classes: one row per class present (swatch, name, count, eye); Segments: your saved selections (colour, name, count, eye, ×). Click a row → select it (`⇧` add, `⌥` subtract), double-click → solo, eye → hide/show, Show all layers. Hidden layers are skipped by pick, lasso and every op |
+Keys work only while the viewer has focus (click it first) and are ignored from the panel's form controls. A centred progress card covers the load; it unmounts on ready. A phone-sized viewer (under 640 px wide or 480 px tall) folds the panel and layers card behind a **Settings** button (top-right) and keeps the toolbar to one row that scrolls sideways (an error or a live Show all moves to its start).
 
 Panel sliders are the Lab's one slider (`src/viewer/ui/Slider.tsx`, a copy of portfolio-web-labs' on a CSS module): a mouse drag follows the pointer's travel, Shift moves it a tenth as far; scrolling sideways over the track moves the value (Alt lets a vertical wheel do it), a vertical scroll stays the page's; on touch a sideways drag locks the slider, a vertical swipe scrolls the panel, and − / + steppers nudge one step. The value always lands on its step grid; a coarse grid marks its stops.
 
