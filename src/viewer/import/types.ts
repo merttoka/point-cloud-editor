@@ -16,4 +16,7 @@ export interface ParseOpts { cap?: number; seed?: number }
 export interface Parsed { writer: ColumnWriter; crs?: string; notes: string[] }
 export type Parser = (file: Blob, onProgress: Progress, opts?: ParseOpts) => Promise<Parsed>
 
+export const ACCEPT = '.las,.ply,.xyz,.csv,.txt,.pts,.zip'
+export const FORMATS = '.las · .ply · .xyz · .csv · .txt · .pts · export .zip'
+
 export const BLOCK_BYTES = 8 << 20   // files are read in Blob.slice blocks of this size, never whole
