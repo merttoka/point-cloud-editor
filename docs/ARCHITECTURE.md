@@ -43,7 +43,7 @@ Known gaps carried across phases. Each entry names the owner phase (or "any") an
 - Data under `/point-cloud/app/data/` is served `immutable` for a year at unversioned paths. A changed dataset needs a new folder name (or release tag), or clients keep the old bytes. Owner: any (next data change).
 
 **Renderer / GPU lifetime**
-- r3f 9.7 never calls `gl.dispose()` on a `WebGPURenderer` at `<Canvas>` unmount; the renderer lives until page unload (see "GPU lifetime"). A dataset swap (phase 8) keeps the renderer and drops the old buffers to the garbage collector: nothing calls `GPUBuffer.destroy()`, because three 0.186 only frees a standalone storage attribute through the private `renderer._attributes.delete()`. Measured bounded, not deterministic (§ Local files, Memory). Owner: any (an embedder that mounts/unmounts the viewer repeatedly, or a three release with a public free).
+- r3f 9.7 never calls `gl.dispose()` on a `WebGPURenderer` at `<Canvas>` unmount; the renderer lives until page unload (see "GPU lifetime"). A dataset swap (phase 8) keeps the renderer and drops the old buffers to the garbage collector: nothing calls `GPUBuffer.destroy()`, because three 0.186 only frees a standalone storage attribute through the private `renderer._attributes.delete()`. Measured: up to two stale datasets stay alive in the production build, then it plateaus (§ Local files, Memory). Next step: a heap snapshot to find what holds them, then either drop the references or free the attributes explicitly. Owner: any (matters for repeated 10M+ files, or an embedder that mounts/unmounts the viewer repeatedly).
 - `RenderPipeline` + its pass target (Phase 3) join the renderer leak: `PostHandle.dispose()` disposes both on `<PostPass>` unmount, but the renderer itself is never disposed, so in practice neither ever runs today (no unmount path in the app). Owner: same as above.
 - `DatasetLimitCheck` reads `renderer.backend.device.limits` — a second backend read beyond the `compatibilityMode` one the spec allows. Replace with `renderer.getDevice?.()`/adapter limits captured in the factory if three exposes one. Owner: any.
 - ~~`<Scene>` has no `key={manifestUrl}`.~~ **Done (phase 8)**: the dataset-specific children of `<Canvas>` sit under a `Fragment` keyed per `PointBuffers`; the canvas, renderer, HUD and post pass stay mounted.
@@ -53,7 +53,7 @@ Known gaps carried across phases. Each entry names the owner phase (or "any") an
 - Colour is read only as an intensity fallback (PLY / text without an intensity column); there is no RGB attribute in the point format.
 - No units or up-axis control: a file without a unit is metres, Z up. A Y-up PLY opens on its side.
 - `ColumnWriter`'s f32 mode takes its origin from the first point. A text file whose first line is far from the rest (`0 0 0`, then UTM) loses precision (f32 step 0.5 m at 5.4e6). Fix in the writer (origin from the first block's median).
-- Opening a file discards unsaved edits without asking; Export first. The import runs with one dataset already in memory, so the peak is two datasets (§ Local files, Memory).
+- Opening a file discards unsaved edits without asking; Export first. The import runs with one dataset already in memory, and up to two swapped-out ones linger (§ Local files, Memory).
 - `\r`-only line endings (old Mac) are not split in text / ASCII PLY; decimal-comma CSV is not read.
 - `import.worker.ts`, `useImport.ts` and the drop / Open UI have no unit test (worker + DOM); browser-verified.
 
@@ -239,7 +239,7 @@ The chunk grid is adaptive: `g = clamp(round(√(N / 8000)), 1, 16)` cells per s
 
 ### Loader and swap (`loader/fetchChunks.ts`, `loader/useLoader.ts`, `render/Scene.tsx`)
 The loader worker's `start` message takes an optional `blob`; `blobFetch(blob)` answers every request with it, which lands in `fetchAll`'s existing "200 without `Content-Range`" branch, so chunk order, camera priority and upload are the code the network path already tests. `useLoader` takes `string | LocalDataset`. A change of source runs `datasetReset`: status, counts, undo, layers, bench and compute state go back to their defaults, shading returns to flat (normals are gone) and the segments colour mode falls back to height. Segment bytes for a local dataset come from memory through the same `applySegmentBytes` path as a fetched `segments.bin`.
-Finding: with the dataset children updated in place, a swap took 16 s for a 60k file and crashed the tab from the 2M demo. The dev build of the reconciler bundled in r3f logs every changed prop of an updated component to the browser's performance track (`performance.measure` per key), and `buffers` carries typed arrays with millions of keys. Keying the dataset children per `PointBuffers` makes the swap a remount: 150–400 ms. A production build has no such logging, but the remount is also the simpler contract (no effect has to handle "same component, different dataset").
+Finding: with the dataset children updated in place, a swap took 16 s for a 60k file and crashed the tab from the 2M demo. The dev build of the reconciler bundled in r3f logs every changed prop of an updated component to the browser's performance track (`performance.measure` per key), and `buffers` carries typed arrays with millions of keys. Keying the dataset children per `PointBuffers` makes the swap a remount: 150–400 ms. That logging is development-build code; the remount is kept for every build because it is also the simpler contract (no effect has to handle "same component, different dataset"), and the production build was run through the same open / swap / Close flow in Chrome and WebKit.
 
 ### UI (`PointCloudViewer.tsx`, `ui/Overlays.tsx`, `ui/Panel.tsx`, `ui/Toolbar.tsx`, `ui/keys.ts`)
 Three ways in: drop a file on the viewer, the toolbar's Open, or `O` (a hidden `<input type="file">`; focus returns to the viewer root so keys keep working). Drag events are handled on the root only and only for file drags. One import runs at a time; opening another file terminates the running worker. The panel shows "Local file · Close" and the import's notes (unit conversion, subsampling, missing intensity) under the name; Close returns to `manifestUrl`. A refused file leaves the open dataset untouched and shows the reason with Dismiss. The page bundle imports only `import/types.ts`; the parsers live in the worker chunk.
@@ -247,16 +247,16 @@ Three ways in: drop a file on the viewer, the toolbar's Open, or `O` (a hidden `
 ### Tests
 `import/*.test.ts`, 87 tests: `math` against numpy values, the writer's cap and reservoir, chunk grid and order, each parser with block boundaries forced inside small files, zip refusals, `sniff`. Four LAS goldens (`import/fixtures/`, 242 kB, written by `tools/make_import_fixtures.py` with laspy and the real `preprocess.py`: plain 1.2, GeoKeys with ftUS, 1.4 WKT in ftUS, 1.4 format 7 with extra bytes and an EVLR) are compared with the TypeScript result on point count, bounds (exact f64), class map, CRS, the chunk list and every chunk's records as a sorted multiset. All four match with no tolerance.
 
-### Measured (2026-12-09, M4 Max, dev server, DPR 1; drop → `ready`)
+### Measured (2026-12-09, M4 Max, DPR 1; file chosen → `ready`)
 
-| File | Points | Chrome 159 | WebKit 27.2 |
-|---|---|---|---|
-| `export.zip` (17.8 MB, 1 segment) | 1,978,986 → 255 chunks | 341 ms | 418 ms |
-| LAS 1.2, ftUS WKT (15 MB) | 500,000 → 64 chunks | 264 ms | 239 ms |
-| LAS 1.2 (84 MB) | 3,000,000 → 256 chunks | 600 ms | not run |
-| LAS 1.2 (500 MB) | 25,000,000 → 20,000,000 kept | 3.6 s | not run |
-| PLY binary (4.5 MB, ±0.4 units) | 300,000 → 34 chunks | 215 ms | 206 ms |
-| CSV (2.1 MB) | 60,000 → 9 chunks | 139 ms | 165 ms |
+| File | Points | Chrome 159, dev server | Chrome 159, `vite preview` | WebKit 27.2, `vite preview` |
+|---|---|---|---|---|
+| `export.zip` (17.8 MB, 1 segment) | 1,978,986 → 255 chunks | 341 ms | 395 ms | 217 ms |
+| LAS 1.2, ftUS WKT (15 MB) | 500,000 → 64 chunks | 264 ms | 97 ms | 160 ms |
+| LAS 1.2 (84 MB) | 3,000,000 → 256 chunks | 600 ms | not run | not run |
+| LAS 1.2 (500 MB) | 25,000,000 → 20,000,000 kept | 3.6 s | not run | not run |
+| PLY binary (4.5 MB, ±0.4 units) | 300,000 → 34 chunks | 215 ms | 109 ms | 115 ms |
+| CSV (2.1 MB) | 60,000 → 9 chunks | 139 ms | 55 ms | 64 ms |
 
 - Parse alone, node: LAS 13–15 ns/point (4M points in 52–62 ms); binary PLY 3M points in 0.43 s, ASCII 1.1 s; text 5.7M lines/s whitespace, 4.0M lines/s CSV.
 - The 0.8-unit PLY lassoes (102,206 points) and builds normals + AO (radius 0.009): nothing in the viewer assumes metres-scale extents.
@@ -265,7 +265,15 @@ Three ways in: drop a file on the viewer, the toolbar's Open, or `O` (a hidden `
 - Bundle: page chunk 1,911.87 kB (533.03 kB gzip), `loader.worker` 16.75 kB, `import.worker` 28.28 kB.
 
 ### Memory
-Opening a file while a dataset is loaded holds both until the old one is collected. Alternating the 20M-capped LAS and the 60k CSV four times: main-thread JS heap after a forced GC 513 MB with 20M loaded, 398 MB with 60k loaded, flat across cycles; GPU process footprint 832 → 978 → 1,156 MB at rest, peak 2.7 GB during a 20M → 20M swap. Bounded, but freed by GC, not by `destroy()` (Deferred, Renderer / GPU lifetime).
+Measured by alternating the 20M-capped LAS and the 60k CSV ten times in one page (Chrome 159, forced GC before each sample; main-thread JS heap / GPU process footprint):
+
+| | demo (2M) | 20M loaded | 60k loaded (after a 20M) |
+|---|---|---|---|
+| `vite preview`, cycle 1 | 54 MB / 784 MB | 459 MB / 1.59 GB | 348 MB / 1.14 GB |
+| `vite preview`, cycles 2–10 | | 765 MB / 1.88–2.50 GB | 649 MB / 1.41–2.03 GB |
+| dev server, cycle 10 | | 1,104 MB / 2.17 GB | 989 MB / 1.71 GB |
+
+A swapped-out dataset is not freed at once. In the production build the heap settles at two stale 20M datasets (about 300 MB of CPU arrays each) from the second cycle on and stays there for the remaining eight; the GPU footprint moves in the same band without a trend. The dev server climbs in steps (a third stale dataset by cycle 9), consistent with the development reconciler holding more old fibers. So a swap is bounded in the build that ships, but costs up to two datasets of dead memory, and nothing is released deterministically: `PointBuffers.dispose()` only emits node events and three 0.186 has no public call that destroys a standalone storage attribute. What holds the two stale sets was not traced (Deferred, Renderer / GPU lifetime). For files of a few million points the cost is tens of MB.
 
 ## Viewer (phase 2)
 
