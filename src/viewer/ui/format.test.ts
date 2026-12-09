@@ -15,7 +15,7 @@ describe('compact', () => {
 describe('hudText', () => {
   const base = { ms: 8.3349, draws: 257, tris: 4_000_001, loaded: 2_000_000, total: 2_000_000, budget: 1, lasso: null, pickMs: null }
   it('stacks short lines instead of one long row', () => {
-    expect(hudText(base)).toBe('120 fps · 8.33 ms\n257 draws · 4.00M tris\n2.00M pts · budget 100%')
+    expect(hudText(base)).toBe('120 fps · 8.33 ms\n257 draws · 4,000,001 tris\n2.00M pts · budget 100%')
   })
   it('shows progress while chunks stream, and the last lasso / pick timings once they exist', () => {
     expect(hudText({ ...base, loaded: 500_000, budget: 0.5 }).split('\n')[2]).toBe('500k / 2.00M pts · budget 50%')

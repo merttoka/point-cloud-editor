@@ -17,7 +17,7 @@ export function hudText(h: HudInput): string {
   const pts = h.loaded < h.total ? `${compact(h.loaded)} / ${compact(h.total)}` : compact(h.total)
   const lines = [
     `${(1000 / h.ms).toFixed(0)} fps · ${h.ms.toFixed(2)} ms`,
-    `${h.draws} draws · ${compact(h.tris)} tris`,
+    `${h.draws} draws · ${h.tris.toLocaleString('en-US')} tris`,   // exact: 2N + 1 at full budget is a draw-path check
     `${pts} pts · budget ${Math.round(h.budget * 100)}%`,
   ]
   if (h.lasso) lines.push(`lasso ${h.lasso.gpuMs?.toFixed(2) ?? 'n/a'} ms gpu · ${h.lasso.readbackMs.toFixed(0)} ms readback`)

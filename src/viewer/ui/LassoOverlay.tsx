@@ -16,6 +16,7 @@ export function LassoOverlay({ api, root }: { api: ViewerApi; root: RefObject<HT
     if (tool !== 'lasso' || !el) return
     let stroke: Poly | null = null    // root CSS px = canvas CSS px (the canvas fills the root)
     let strokeId = -1
+    let pressOnCanvas = false         // where the last press landed: capture retargets the dblclick itself to the root
     const fingers = new Set<number>()
     const onCanvas = (e: Event) => (e.target as HTMLElement).tagName === 'CANVAS'
     const local = (e: PointerEvent): [number, number] => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
@@ -25,7 +26,8 @@ export function LassoOverlay({ api, root }: { api: ViewerApi; root: RefObject<HT
     }
     const down = (e: PointerEvent) => {
       if (e.pointerType === 'touch') { fingers.add(e.pointerId); if (fingers.size > 1) { drop(); return } }   // second finger: pinch / pan, not a lasso
-      if (e.button !== 0 || !onCanvas(e)) return
+      pressOnCanvas = onCanvas(e)
+      if (e.button !== 0 || !pressOnCanvas) return
       stroke = [local(e)]; strokeId = e.pointerId
       try { el.setPointerCapture(e.pointerId) } catch { /* synthetic pointer: moves still bubble here */ }
       setPoly(stroke)
@@ -40,7 +42,7 @@ export function LassoOverlay({ api, root }: { api: ViewerApi; root: RefObject<HT
       if (done.length >= 3 && polyArea(done) >= MIN_LASSO_AREA) void api.lasso?.(done, modeFromEvent(e))
     }
     const cancel = (e: PointerEvent) => { fingers.delete(e.pointerId); if (e.pointerId === strokeId) drop() }
-    const dbl = (e: MouseEvent) => { if (onCanvas(e)) patchEdit(store, { tool: 'orbit' }) }
+    const dbl = () => { if (pressOnCanvas) patchEdit(store, { tool: 'orbit' }) }
     el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointerup', up)
     el.addEventListener('pointercancel', cancel); el.addEventListener('dblclick', dbl)
     return () => {   // also Esc mid-drag: the tool change drops the stroke

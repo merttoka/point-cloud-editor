@@ -43,7 +43,7 @@ Needs a browser with WebGPU (measured in Chrome 153); without it the page shows 
 | `H` | toggle HUD |
 | `\` (hold) | show the key list |
 | toolbar (bottom-left, wraps beside the side column) | Orbit / Lasso, Isolate, Hide, Delete, Show all (outlined, with the hidden count, while anything is hidden), Clear, Split + side, Undo / Redo, Export; `sel` / `del` counts appear only when non-zero (exact numbers in the tooltips) |
-| HUD (top-left) | stacked lines: fps · frame ms, draws · tris, points · budget, then the last lasso `gpu / readback ms` and `pick ms` |
+| HUD (top-left) | stacked lines: fps · frame ms, draws · tris (exact), points · budget, then the last lasso `gpu / readback ms` and `pick ms` |
 | panel | point budget %, point size px, colour mode (height / intensity / class / segments), colormap, EDL on/off, radius (1–4 px), strength (0–4), build normals + AO (radius 2–10 × spacing, default 6×), shading (flat / lit / lit + AO / normals debug), CPU benchmark, verify |
 | layers card (right, below the panel) | Classes: one row per class present (swatch, name, count, eye); Segments: your saved selections (colour, name, count, eye, ×). Click a row → select it (`⇧` add, `⌥` subtract), double-click → solo, eye → hide/show, Show all layers. Hidden layers are skipped by pick, lasso and every op |
 Keys work only while the viewer has focus (click it first) and are ignored from the panel's form controls. A centred progress card covers the load; it unmounts on ready. A phone-sized viewer (under 640 px wide or 480 px tall) folds the panel and layers card behind a **Settings** button (top-right) and keeps the toolbar to one row that scrolls sideways (an error or a live Show all moves to its start).
